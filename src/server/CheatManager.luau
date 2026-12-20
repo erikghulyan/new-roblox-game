@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
+local ArenaManager = require(script.Parent.ArenaManager)
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
 local CoinsManager = require(script.Parent.CoinsManager)
@@ -631,10 +632,18 @@ function CheatManager.Start()
 		end
 		state.intensities[cheat.id] = intensity
 		state.revision += 1
-		if phase == "Firefight" and (cheat.id == "bhop" or cheat.id == "spinbot") then
-			local character = player.Character
-			if character then
-				applyMovementForPlayer(player, character)
+		if phase == "Firefight" then
+			if
+				state.active[cheat.id] == true
+				and (cheat.id == "silentAim" or cheat.id == "hitboxExpander" or cheat.id == "spinbot")
+			then
+				ArenaManager.ClearSpawnProtection(player)
+			end
+			if cheat.id == "bhop" or cheat.id == "spinbot" then
+				local character = player.Character
+				if character then
+					applyMovementForPlayer(player, character)
+				end
 			end
 		end
 		fireChanged(player)

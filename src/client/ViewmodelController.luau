@@ -11,7 +11,11 @@ type KickSpec = {
 	fovPunch: number,
 	rollDeg: number,
 	baseOffset: CFrame,
+	muzzleOffset: CFrame,
+	muzzleFlashSize: Vector3,
 }
+
+local MUZZLE_FLASH_DURATION = 0.045
 
 local KICK_SPECS: { [string]: KickSpec } = table.freeze({
 	pistol = table.freeze({
@@ -20,6 +24,8 @@ local KICK_SPECS: { [string]: KickSpec } = table.freeze({
 		fovPunch = 1.6,
 		rollDeg = 0.45,
 		baseOffset = CFrame.new(0.76, -0.68, -1.32),
+		muzzleOffset = CFrame.new(0, 0.12, -0.92),
+		muzzleFlashSize = Vector3.new(0.26, 0.26, 0.36),
 	}),
 	smg = table.freeze({
 		zKick = 0.11,
@@ -27,6 +33,8 @@ local KICK_SPECS: { [string]: KickSpec } = table.freeze({
 		fovPunch = 1.15,
 		rollDeg = 0.35,
 		baseOffset = CFrame.new(0.84, -0.72, -1.44),
+		muzzleOffset = CFrame.new(0, 0.12, -1.36),
+		muzzleFlashSize = Vector3.new(0.24, 0.24, 0.34),
 	}),
 	rifle = table.freeze({
 		zKick = 0.15,
@@ -34,6 +42,8 @@ local KICK_SPECS: { [string]: KickSpec } = table.freeze({
 		fovPunch = 2.0,
 		rollDeg = 0.55,
 		baseOffset = CFrame.new(0.88, -0.76, -1.56),
+		muzzleOffset = CFrame.new(0, 0.14, -2.46),
+		muzzleFlashSize = Vector3.new(0.32, 0.32, 0.48),
 	}),
 	sniper = table.freeze({
 		zKick = 0.28,
@@ -41,6 +51,8 @@ local KICK_SPECS: { [string]: KickSpec } = table.freeze({
 		fovPunch = 4.2,
 		rollDeg = 0.9,
 		baseOffset = CFrame.new(0.92, -0.78, -1.72),
+		muzzleOffset = CFrame.new(0, 0.13, -3.38),
+		muzzleFlashSize = Vector3.new(0.42, 0.42, 0.68),
 	}),
 })
 
@@ -52,6 +64,7 @@ local activeModel: Model? = nil
 local activeCamera: Camera? = nil
 local activeWeaponKey: string? = nil
 local activeParts: { PartEntry } = {}
+local muzzleFlashPart: BasePart? = nil
 
 local bobPhase = 0
 local breathPhase = 0
@@ -64,6 +77,12 @@ local reloadBlend = 0
 local fovPunch = 0
 local rollPunchRad = 0
 local rollSign = 1
+
+local muzzleFlashTimer = 0
+local muzzleFlashPending = false
+local muzzleFlashRollRad = 0
+local muzzleFlashScale = 1
+local muzzleFlashBaseSize = DEFAULT_KICK_SPEC.muzzleFlashSize
 
 local function isFinite(n: number): boolean
 	return n == n and math.abs(n) < math.huge
@@ -108,7 +127,7 @@ local function makePart(
 	})
 end
 
-local function buildWeaponModel(weaponKey: string, camera: Camera): (Model, { PartEntry })
+local function buildWeaponModel(weaponKey: string, camera: Camera): (Model, { PartEntry }, BasePart)
 	local model = Instance.new("Model")
 	model.Name = "FPViewmodel"
 	local entries: { PartEntry } = {}
@@ -432,11 +451,36 @@ local function buildWeaponModel(weaponKey: string, camera: Camera): (Model, { Pa
 		)
 	end
 
+	local flashSpec = KICK_SPECS[weaponKey] or DEFAULT_KICK_SPEC
+	local flash = Instance.new("Part")
+	flash.Name = "MuzzleFlash"
+	flash.Size = flashSpec.muzzleFlashSize
+	flash.Shape = Enum.PartType.Ball
+	flash.Color = Color3.fromRGB(255, 232, 168)
+	flash.Material = Enum.Material.Neon
+	flash.Transparency = 1
+	flash.Anchored = true
+	flash.CanCollide = false
+	flash.CanTouch = false
+	flash.CanQuery = false
+	flash.CastShadow = false
+	flash.TopSurface = Enum.SurfaceType.Smooth
+	flash.BottomSurface = Enum.SurfaceType.Smooth
+	flash.Parent = model
+
 	model.Parent = camera
-	return model, entries
+	return model, entries, flash
 end
 
 function ViewmodelController.Destroy()
+	muzzleFlashTimer = 0
+	muzzleFlashPending = false
+	if muzzleFlashPart then
+		if muzzleFlashPart.Parent then
+			muzzleFlashPart:Destroy()
+		end
+		muzzleFlashPart = nil
+	end
 	if activeModel then
 		activeModel:Destroy()
 		activeModel = nil
@@ -454,6 +498,12 @@ function ViewmodelController.TriggerFireKick(weaponKey: string)
 	fovPunch = math.min(6.5, fovPunch + spec.fovPunch)
 	rollSign = -rollSign
 	rollPunchRad = math.clamp(rollPunchRad + math.rad(spec.rollDeg) * rollSign, -math.rad(2.2), math.rad(2.2))
+
+	muzzleFlashTimer = MUZZLE_FLASH_DURATION
+	muzzleFlashPending = true
+	muzzleFlashRollRad = math.random() * math.pi * 2
+	muzzleFlashScale = 0.85 + math.random() * 0.4
+	muzzleFlashBaseSize = spec.muzzleFlashSize
 end
 
 function ViewmodelController.TriggerHitPunch(isHeadshot: boolean)
@@ -509,20 +559,23 @@ function ViewmodelController.Update(
 	reloadBlend += (targetReload - reloadBlend) * math.min(1, 10 * clampedDt)
 
 	if not isVisible or not camera then
-		if activeModel then
+		if activeModel or muzzleFlashPart then
 			ViewmodelController.Destroy()
 		end
+		muzzleFlashTimer = 0
+		muzzleFlashPending = false
 		return
 	end
 
 	local key = normalizeWeaponKey(weaponKey)
 	if not activeModel or not activeModel.Parent or activeCamera ~= camera or activeWeaponKey ~= key then
 		ViewmodelController.Destroy()
-		local model, entries = buildWeaponModel(key, camera)
+		local model, entries, flash = buildWeaponModel(key, camera)
 		activeModel = model
 		activeCamera = camera
 		activeWeaponKey = key
 		activeParts = entries
+		muzzleFlashPart = flash
 	end
 
 	-- Smooth walk bob and breathing sway driven by horizontalSpeed
@@ -548,6 +601,22 @@ function ViewmodelController.Update(
 	for _, entry in activeParts do
 		if entry.part.Parent then
 			entry.part.CFrame = rootCFrame * entry.offset
+		end
+	end
+
+	if muzzleFlashPart and muzzleFlashPart.Parent then
+		if muzzleFlashPending or muzzleFlashTimer > 0 then
+			local alpha = math.clamp(muzzleFlashTimer / MUZZLE_FLASH_DURATION, 0, 1)
+			muzzleFlashPart.Transparency = 0.12 + (1 - alpha) * 0.68
+			muzzleFlashPart.Size = muzzleFlashBaseSize * muzzleFlashScale * (0.75 + 0.35 * alpha)
+			muzzleFlashPart.CFrame = rootCFrame * spec.muzzleOffset * CFrame.Angles(0, 0, muzzleFlashRollRad)
+			if muzzleFlashPending then
+				muzzleFlashPending = false
+			else
+				muzzleFlashTimer = math.max(0, muzzleFlashTimer - clampedDt)
+			end
+		else
+			muzzleFlashPart.Transparency = 1
 		end
 	end
 end

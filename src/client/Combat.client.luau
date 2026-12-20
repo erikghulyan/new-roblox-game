@@ -146,6 +146,60 @@ weaponLabel.TextColor3 = UITheme.Colors.TextSecondary
 local ammoLabel = label("Ammo", "", 32, 29, 41)
 local reloadLabel = label("Reload", "", 13, 72, 20)
 
+local reloadTrack = Instance.new("Frame")
+reloadTrack.Name = "ReloadTrack"
+reloadTrack.AnchorPoint = Vector2.new(0, 1)
+reloadTrack.Position = UDim2.new(0, 8, 1, -4)
+reloadTrack.Size = UDim2.new(1, -16, 0, 4)
+reloadTrack.BackgroundColor3 = UITheme.Colors.BgElevated
+reloadTrack.BorderSizePixel = 0
+reloadTrack.ClipsDescendants = true
+reloadTrack.Visible = false
+reloadTrack.Parent = panel
+UITheme.ApplyCorner(reloadTrack, 2)
+
+local reloadFill = Instance.new("Frame")
+reloadFill.Name = "ReloadFill"
+reloadFill.Size = UDim2.fromScale(0, 1)
+reloadFill.BackgroundColor3 = UITheme.Colors.AccentGold
+reloadFill.BorderSizePixel = 0
+reloadFill.Parent = reloadTrack
+UITheme.ApplyCorner(reloadFill, 2)
+
+local spawnShieldPill = Instance.new("Frame")
+spawnShieldPill.Name = "SpawnShieldPill"
+spawnShieldPill.AnchorPoint = Vector2.new(1, 1)
+spawnShieldPill.Position = UDim2.new(1, -24, 1, -132)
+spawnShieldPill.Size = UDim2.fromOffset(208, 26)
+spawnShieldPill.BackgroundColor3 = Color3.fromRGB(16, 28, 38)
+spawnShieldPill.BackgroundTransparency = 0.14
+spawnShieldPill.BorderSizePixel = 0
+spawnShieldPill.Visible = false
+spawnShieldPill.Parent = gui
+UITheme.ApplyCorner(spawnShieldPill, UITheme.Radii.Sm)
+UITheme.ApplyStroke(spawnShieldPill, UITheme.Colors.AccentBlue, 1, 0.25)
+
+UITheme.CreateLabel({
+	parent = spawnShieldPill,
+	name = "Label",
+	text = "SPAWN PROTECTED",
+	font = UITheme.Fonts.Heading,
+	textSize = 11,
+	color = UITheme.Colors.AccentBlue,
+	xAlign = Enum.TextXAlignment.Center,
+	yAlign = Enum.TextYAlignment.Center,
+	size = UDim2.fromScale(1, 1),
+})
+
+local reloadStartedAt = 0
+local reloadDuration = 0
+local wasReloading = false
+
+local function updateSpawnShield()
+	spawnShieldPill.Visible = roundState:GetAttribute("Phase") == "Firefight"
+		and player:GetAttribute("SpawnProtected") == true
+end
+
 local function updateAmmo()
 	local weapon = getCurrentWeapon()
 	local ammo = player:GetAttribute("WeaponAmmo")
@@ -153,6 +207,16 @@ local function updateAmmo()
 	local reloading = player:GetAttribute("WeaponReloading") == true
 	local count = if typeof(ammo) == "number" then ammo else 0
 	local magSize = if typeof(magSizeAttr) == "number" then magSizeAttr else weapon.magSize
+
+	if reloading and not wasReloading then
+		wasReloading = true
+		reloadStartedAt = time()
+		reloadDuration = math.max(0.05, weapon.reloadTime)
+	elseif not reloading then
+		wasReloading = false
+		reloadTrack.Visible = false
+		reloadFill.Size = UDim2.fromScale(0, 1)
+	end
 
 	ammoLabel.Text = string.format("%02d / %02d", count, magSize)
 	ammoLabel.TextColor3 = UITheme.Colors.TextPrimary
@@ -381,10 +445,17 @@ reloadAction.Pressed:Connect(function()
 	end
 end)
 
-local function spawnDamageNumber(hitPosition: Vector3, damage: number, headshot: boolean, eliminated: boolean)
+local function spawnDamageNumber(
+	hitPosition: Vector3,
+	damage: number,
+	headshot: boolean,
+	eliminated: boolean,
+	shielded: boolean?
+)
 	if not isFiniteVector(hitPosition) then
 		return
 	end
+	local isShielded = shielded == true
 	local anchor = Instance.new("Part")
 	anchor.Name = "DamageNumberAnchor"
 	anchor.Anchored = true
@@ -400,7 +471,7 @@ local function spawnDamageNumber(hitPosition: Vector3, damage: number, headshot:
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "DamageBillboard"
 	billboard.AlwaysOnTop = true
-	billboard.Size = UDim2.fromOffset(90, 34)
+	billboard.Size = if isShielded then UDim2.fromOffset(110, 34) else UDim2.fromOffset(90, 34)
 	billboard.LightInfluence = 0
 	billboard.StudsOffset = Vector3.new(0, 0, 0)
 	billboard.Adornee = anchor
@@ -411,10 +482,11 @@ local function spawnDamageNumber(hitPosition: Vector3, damage: number, headshot:
 	dmgLabel.Size = UDim2.fromScale(1, 1)
 	dmgLabel.BackgroundTransparency = 1
 	dmgLabel.Font = Enum.Font.GothamBold
-	dmgLabel.Text = tostring(math.round(damage))
-	dmgLabel.TextSize = if headshot or eliminated then 22 else 18
-	dmgLabel.TextColor3 = if eliminated
-		then Color3.fromRGB(255, 95, 95)
+	dmgLabel.Text = if isShielded then "SHIELDED" else tostring(math.round(damage))
+	dmgLabel.TextSize = if isShielded then 16 elseif headshot or eliminated then 22 else 18
+	dmgLabel.TextColor3 = if isShielded
+		then UITheme.Colors.AccentBlue
+		elseif eliminated then Color3.fromRGB(255, 95, 95)
 		elseif headshot then Color3.fromRGB(255, 209, 109)
 		else Color3.new(1, 1, 1)
 	dmgLabel.TextStrokeColor3 = Color3.fromRGB(16, 18, 22)
@@ -434,35 +506,46 @@ local function spawnDamageNumber(hitPosition: Vector3, damage: number, headshot:
 end
 
 local markerGeneration = 0
-hitmarker.OnClientEvent:Connect(function(headshot: unknown, eliminated: unknown, damage: unknown, hitPosition: unknown)
-	if not combat then
-		return
-	end
-	local isHeadshot = headshot == true
-	local isEliminated = eliminated == true
-
-	markerGeneration += 1
-	local generation = markerGeneration
-	marker.TextColor3 = if isEliminated
-		then UITheme.Colors.AccentRed
-		elseif isHeadshot then UITheme.Colors.AccentGold
-		else UITheme.Colors.TextPrimary
-	marker.Visible = true
-	task.delay(0.18, function()
-		if markerGeneration == generation then
-			marker.Visible = false
+hitmarker.OnClientEvent:Connect(
+	function(headshot: unknown, eliminated: unknown, damage: unknown, hitPosition: unknown, shielded: unknown)
+		if not combat then
+			return
 		end
-	end)
+		local isShielded = shielded == true
+		local isHeadshot = headshot == true
+		local isEliminated = eliminated == true
 
-	ViewmodelController.TriggerHitPunch(isHeadshot)
-	if isHeadshot then
-		AudioHelper.Play("headshot")
-	end
+		markerGeneration += 1
+		local generation = markerGeneration
+		marker.TextColor3 = if isShielded
+			then UITheme.Colors.AccentBlue
+			elseif isEliminated then UITheme.Colors.AccentRed
+			elseif isHeadshot then UITheme.Colors.AccentGold
+			else UITheme.Colors.TextPrimary
+		marker.Visible = true
+		task.delay(0.18, function()
+			if markerGeneration == generation then
+				marker.Visible = false
+			end
+		end)
 
-	if typeof(damage) == "number" and typeof(hitPosition) == "Vector3" then
-		spawnDamageNumber(hitPosition, damage, isHeadshot, isEliminated)
+		if isShielded then
+			if typeof(hitPosition) == "Vector3" then
+				spawnDamageNumber(hitPosition, 0, false, false, true)
+			end
+			return
+		end
+
+		ViewmodelController.TriggerHitPunch(isHeadshot)
+		if isHeadshot then
+			AudioHelper.Play("headshot")
+		end
+
+		if typeof(damage) == "number" and typeof(hitPosition) == "Vector3" then
+			spawnDamageNumber(hitPosition, damage, isHeadshot, isEliminated, false)
+		end
 	end
-end)
+)
 
 shotEffect.OnClientEvent:Connect(function(origin: unknown, impact: unknown, weaponId: unknown)
 	if typeof(origin) ~= "Vector3" or typeof(impact) ~= "Vector3" then
@@ -586,6 +669,22 @@ local function onRenderStep(dt: number)
 		wasApplyingFov = false
 	end
 
+	-- Reload progress bar animation
+	if isReloading and inFirefight then
+		if not wasReloading then
+			wasReloading = true
+			reloadStartedAt = time()
+			reloadDuration = math.max(0.05, weapon.reloadTime)
+		end
+		local progress = math.clamp((time() - reloadStartedAt) / reloadDuration, 0, 1)
+		reloadTrack.Visible = true
+		reloadFill.Size = UDim2.fromScale(progress, 1)
+	else
+		wasReloading = false
+		reloadTrack.Visible = false
+		reloadFill.Size = UDim2.fromScale(0, 1)
+	end
+
 	-- Dynamic crosshair bloom
 	local targetBloomPx = math.clamp(spreadDeg * 2.2, 0, MAX_CROSSHAIR_GAP_PX - BASE_CROSSHAIR_GAP_PX)
 	currentBloomPx += (targetBloomPx - currentBloomPx) * math.min(1, 18 * dt)
@@ -610,6 +709,7 @@ local function updateState()
 	context.Enabled = combat
 	gui.Enabled = inFirefight and not killcamActive
 	killFeedGui.Enabled = inFirefight
+	updateSpawnShield()
 
 	if not combat or not inFirefight or killcamActive then
 		nextShot = 0
@@ -676,6 +776,7 @@ player:GetAttributeChangedSignal("EquippedWeaponId"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponAmmo"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponMagSize"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponReloading"):Connect(updateAmmo)
+player:GetAttributeChangedSignal("SpawnProtected"):Connect(updateSpawnShield)
 player:GetAttributeChangedSignal("KillcamActive"):Connect(updateState)
 player:GetAttributeChangedSignal("FlagMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("TribunalReplayActive"):Connect(updateState)

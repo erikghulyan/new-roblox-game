@@ -587,6 +587,7 @@ local function onCharacterAdded(player: Player, character: Model)
 	end
 
 	diedConnections[player] = humanoid.Died:Connect(function()
+		ArenaManager.ClearSpawnProtection(player)
 		local token = (respawnTokens[player] or 0) + 1
 		respawnTokens[player] = token
 
@@ -631,6 +632,9 @@ local function onCharacterAdded(player: Player, character: Model)
 		end
 	else
 		teleportCharacter(character, ArenaManager.GetBestSpawnCFrame(player))
+		if phase == "Firefight" then
+			ArenaManager.GrantSpawnProtection(player)
+		end
 	end
 end
 
@@ -1212,6 +1216,7 @@ function TribunalManager.Start()
 		end
 
 		if phase == "Intermission" then
+			ArenaManager.ClearAllSpawnProtection()
 			clearVerdictEffects()
 			currentAccusedUserId = nil
 			clearRoundTracking()
@@ -1236,6 +1241,7 @@ function TribunalManager.Start()
 				end
 			end
 		elseif phase == "Prep" then
+			ArenaManager.ClearAllSpawnProtection()
 			clearRoundTracking()
 			setConnectedRemainingFlags(0)
 		elseif phase == "Firefight" then
@@ -1244,9 +1250,15 @@ function TribunalManager.Start()
 				if player.Parent == Players then
 					roundParticipants[player.UserId] = true
 					player:SetAttribute("RemainingFlags", Config.MaxFlagsPerRound)
+					local character = player.Character
+					local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+					if character and humanoid and humanoid.Health > 0 then
+						ArenaManager.GrantSpawnProtection(player)
+					end
 				end
 			end
 		else
+			ArenaManager.ClearAllSpawnProtection()
 			setConnectedRemainingFlags(0)
 		end
 	end)

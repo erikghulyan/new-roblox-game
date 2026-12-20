@@ -1,13 +1,20 @@
 --!strict
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local ArenaManager = {}
 
 local started = false
 local soloRotationIndex = 0
 local rng = Random.new()
+local lastUsedAt: { [number]: number } = {}
+local protectedUntil: { [Player]: number } = {}
+local protectionTokens: { [Player]: number } = {}
+local protectionHighlights: { [Player]: Highlight } = {}
 
 local SPAWN_COUNT = 10
 local ARENA_CENTER_LOOK = Vector3.new(0, 3.5, 0)
@@ -419,6 +426,7 @@ end
 
 function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 	local spawnCFrames = ArenaManager.GetSpawnCFrames()
+	local now = time()
 
 	local opponents: { OpponentInfo } = {}
 	for _, other in Players:GetPlayers() do
@@ -444,6 +452,7 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 
 	if #opponents == 0 then
 		soloRotationIndex = (soloRotationIndex % #spawnCFrames) + 1
+		lastUsedAt[soloRotationIndex] = now
 		return spawnCFrames[soloRotationIndex]
 	end
 
@@ -463,10 +472,11 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 	rayParams.FilterDescendantsInstances = excludeList
 	rayParams.IgnoreWater = true
 
+	local bestIndex = 1
 	local bestCFrame = spawnCFrames[1]
 	local bestScore = -math.huge
 
-	for _, spawnCF in spawnCFrames do
+	for index, spawnCF in spawnCFrames do
 		local minDist = math.huge
 		local losCount = 0
 		local spawnEye = spawnCF.Position + Vector3.new(0, 1.5, 0)
@@ -488,14 +498,117 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 			end
 		end
 
-		local score = minDist - losCount * 1000 + rng:NextNumber(0, 0.25)
+		local elapsed = now - (lastUsedAt[index] or -math.huge)
+		local recentPenalty = if elapsed >= 0 and elapsed < Config.SpawnRecentPenaltySeconds
+			then (1 - elapsed / Config.SpawnRecentPenaltySeconds) * Config.SpawnRecentPenaltyScore
+			else 0
+		local score = minDist - losCount * 1000 - recentPenalty + rng:NextNumber(0, 0.25)
 		if score > bestScore then
 			bestScore = score
+			bestIndex = index
 			bestCFrame = spawnCF
 		end
 	end
 
+	lastUsedAt[bestIndex] = now
 	return bestCFrame
+end
+
+function ArenaManager.ClearSpawnProtection(player: Player)
+	protectionTokens[player] = (protectionTokens[player] or 0) + 1
+	protectedUntil[player] = nil
+
+	local existingHighlight = protectionHighlights[player]
+	if existingHighlight then
+		protectionHighlights[player] = nil
+		existingHighlight:Destroy()
+	end
+
+	if player.Parent == Players then
+		player:SetAttribute("SpawnProtected", false)
+	end
+end
+
+function ArenaManager.IsSpawnProtected(player: Player): boolean
+	local expiry = protectedUntil[player]
+	if expiry == nil then
+		return false
+	end
+
+	if time() >= expiry then
+		ArenaManager.ClearSpawnProtection(player)
+		return false
+	end
+
+	return true
+end
+
+function ArenaManager.GrantSpawnProtection(player: Player, duration: number?)
+	if player.Parent ~= Players then
+		return
+	end
+
+	local secs = if typeof(duration) == "number"
+			and duration == duration
+			and duration > 0
+			and duration < math.huge
+		then duration
+		else Config.SpawnProtectionDuration
+
+	local token = (protectionTokens[player] or 0) + 1
+	protectionTokens[player] = token
+	protectedUntil[player] = time() + secs
+	player:SetAttribute("SpawnProtected", true)
+
+	local existingHighlight = protectionHighlights[player]
+	if existingHighlight then
+		protectionHighlights[player] = nil
+		existingHighlight:Destroy()
+	end
+
+	local character = player.Character
+	if character then
+		local stale = character:FindFirstChild("SpawnProtectionHighlight")
+		if stale and stale:IsA("Highlight") then
+			stale:Destroy()
+		end
+
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "SpawnProtectionHighlight"
+		highlight.FillColor = Color3.fromRGB(90, 210, 255)
+		highlight.OutlineColor = Color3.fromRGB(190, 240, 255)
+		highlight.FillTransparency = 0.8
+		highlight.OutlineTransparency = 0.25
+		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+		highlight.Adornee = character
+		highlight.Parent = character
+		protectionHighlights[player] = highlight
+	end
+
+	task.delay(secs, function()
+		if protectionTokens[player] == token then
+			ArenaManager.ClearSpawnProtection(player)
+		end
+	end)
+end
+
+function ArenaManager.ClearAllSpawnProtection()
+	local toClear: { Player } = {}
+	local seen: { [Player]: boolean } = {}
+
+	for _, player in Players:GetPlayers() do
+		seen[player] = true
+		table.insert(toClear, player)
+	end
+	for player in protectedUntil do
+		if not seen[player] then
+			table.insert(toClear, player)
+		end
+	end
+
+	for _, player in toClear do
+		ArenaManager.ClearSpawnProtection(player)
+	end
 end
 
 function ArenaManager.Start()
@@ -504,6 +617,23 @@ function ArenaManager.Start()
 	end
 	started = true
 	ArenaManager.EnsureArena()
+
+	for _, player in Players:GetPlayers() do
+		if protectedUntil[player] == nil then
+			player:SetAttribute("SpawnProtected", false)
+		end
+	end
+
+	Players.PlayerAdded:Connect(function(player: Player)
+		if protectedUntil[player] == nil then
+			player:SetAttribute("SpawnProtected", false)
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		ArenaManager.ClearSpawnProtection(player)
+		protectionTokens[player] = nil
+	end)
 end
 
 return ArenaManager

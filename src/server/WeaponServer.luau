@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
+local ArenaManager = require(script.Parent.ArenaManager)
 local CheatManager = require(script.Parent.CheatManager)
 local CoinsManager = require(script.Parent.CoinsManager)
 local MatchStats = require(script.Parent.MatchStats)
@@ -28,6 +29,7 @@ type WeaponState = {
 local WeaponServer = {}
 local states: { [Player]: WeaponState } = {}
 local purchaseLocks: { [Player]: boolean } = {}
+local lastReloadRequest: { [Player]: number } = {}
 local started = false
 local spreadRng = Random.new()
 
@@ -35,7 +37,12 @@ local function isFiniteVector(value: unknown): boolean
 	if typeof(value) ~= "Vector3" then
 		return false
 	end
-	return math.abs(value.X) < math.huge and math.abs(value.Y) < math.huge and math.abs(value.Z) < math.huge
+	return value.X == value.X
+		and value.Y == value.Y
+		and value.Z == value.Z
+		and math.abs(value.X) < math.huge
+		and math.abs(value.Y) < math.huge
+		and math.abs(value.Z) < math.huge
 end
 
 local function isOpponent(shooter: Player, target: Player): boolean
@@ -312,6 +319,7 @@ function WeaponServer.Start()
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
 		purchaseLocks[player] = nil
+		lastReloadRequest[player] = nil
 	end)
 	for _, player in Players:GetPlayers() do
 		setup(player)
@@ -403,6 +411,15 @@ function WeaponServer.Start()
 	end
 
 	reload.OnServerEvent:Connect(function(player: Player)
+		if player.Parent ~= Players then
+			return
+		end
+		local now = time()
+		local last = lastReloadRequest[player]
+		if last and now - last < 0.2 then
+			return
+		end
+		lastReloadRequest[player] = now
 		local character = inCombat(player)
 		local state = states[player]
 		if not character or not state then
@@ -443,14 +460,18 @@ function WeaponServer.Start()
 		if not humanoid then
 			return
 		end
+		local victim = Players:GetPlayerFromCharacter(target)
+		if victim ~= nil and ArenaManager.IsSpawnProtected(victim) then
+			hitmarker:FireClient(shooter, false, false, 0, hitPosition, true)
+			return
+		end
 		local damage = if headshot then weapon.headDamage else weapon.bodyDamage
 		local before = humanoid.Health
 		humanoid:TakeDamage(damage)
 		if humanoid.Health < before then
 			local eliminated = humanoid.Health <= 0
-			hitmarker:FireClient(shooter, headshot, eliminated, damage, hitPosition)
+			hitmarker:FireClient(shooter, headshot, eliminated, damage, hitPosition, false)
 			if eliminated then
-				local victim = Players:GetPlayerFromCharacter(target)
 				local victimName = if victim then victim.Name else humanoid.DisplayName
 				killFeed:FireAllClients({
 					killerName = shooter.Name,
@@ -516,6 +537,7 @@ function WeaponServer.Start()
 		state.lastShot = now
 		state.ammo -= 1
 		publish(player, state)
+		ArenaManager.ClearSpawnProtection(player)
 
 		local targets = combatTargets(player)
 		local params = rayParams(character)

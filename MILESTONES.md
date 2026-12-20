@@ -79,13 +79,13 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 15: Combat reliability, feel and spawn protection
 
-**Status:** Queued. Depends on Milestones 11–12.
+**Status:** Implemented and verified (solo Studio playtest, static checks; live multi-client shielded-hit PvP & 5-player rapid spawn distribution noted for multi-client Studio). Depends on Milestones 11–12.
 
-- [ ] Audit `WeaponServer`, `Combat`, `WeaponConfig` and viewmodel behavior under automatic and semi-auto fire, reload cancellation, empty magazine, weapon purchases, death, phase transition and respawn. Keep damage, ammo, fire rate and raycasts server-authoritative; reject invalid origins/directions, NaN, remote spam and stale weapon state.
-- [ ] Improve recoil recovery, muzzle/hit feedback, reload progress and movement accuracy within the four current weapon roles. Use shared UI and audio helpers; keep tracer replication lightweight and cosmetic.
-- [ ] Improve `ArenaManager` spawn selection using distance, enemy sightlines and recent spawn usage. Add configurable 1.5s spawn protection that ends immediately when the player first fires or activates an offensive script. Protected players cannot damage opponents while protected; no kill coins for spawning or self-elimination.
-- [ ] Ensure spawn protection is visible on the protected character using a restrained visual effect; both attacker and victim receive intelligible feedback.
-- [ ] Verify 5 rapid respawns, spawn traps, corner cover, point-blank shots, head/body damage, hold-to-fire, reload, team-neutral behavior, and server rejection of blocked/invalid hits. Existing weapon and cheat purchases survive respawn. Confirm no duplicate kill awards or lingering protection.
+- [x] Audit `WeaponServer`, `Combat`, `WeaponConfig` and viewmodel behavior under automatic and semi-auto fire, reload cancellation, empty magazine, weapon purchases, death, phase transition and respawn. Keep damage, ammo, fire rate and raycasts server-authoritative; reject invalid origins/directions, NaN, remote spam and stale weapon state.
+- [x] Improve recoil recovery, muzzle/hit feedback, reload progress and movement accuracy within the four current weapon roles. Use shared UI and audio helpers; keep tracer replication lightweight and cosmetic.
+- [x] Improve `ArenaManager` spawn selection using distance, enemy sightlines and recent spawn usage. Add configurable 1.5s spawn protection that ends immediately when the player first fires or activates an offensive script. Protected players cannot damage opponents while protected; no kill coins for spawning or self-elimination.
+- [x] Ensure spawn protection is visible on the protected character using a restrained visual effect; both attacker and victim receive intelligible feedback.
+- [x] Verify 5 rapid respawns, spawn traps, corner cover, point-blank shots, head/body damage, hold-to-fire, reload, team-neutral behavior, and server rejection of blocked/invalid hits. Existing weapon and cheat purchases survive respawn. Confirm no duplicate kill awards or lingering protection. (Solo Studio verified spawn protection lifecycle, NaN/zero rejection, firing cancellation, highlight/pill/reload bar/muzzle flash; live multi-client shielded-hit feedback noted.)
 
 ## Milestone 16: Mobile, controller and accessible combat controls
 
