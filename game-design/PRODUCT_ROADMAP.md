@@ -1,6 +1,6 @@
 # Product direction and priorities
 
-Status: recommendations for the project owner to approve. The accepted Milestone 11 requirements are in [Coins and Tribunal](ECONOMY_AND_TRIBUNAL.md).
+Status: product direction and tuning reference. [Milestones 12–25](../MILESTONES.md#execution-queue) are approved for implementation; recommendations beyond their scope require owner review. Milestone 11 requirements are in [Coins and Tribunal](ECONOMY_AND_TRIBUNAL.md).
 
 ## Current repository baseline
 
@@ -30,11 +30,11 @@ Highest-priority technical dependency: the current kill award is immediate in We
 
 ## Proposed balancing starting point
 
-- Keep 25 coins per verified kill and 100 starting Match Coins initially. Illustrative weapon costs to test: free pistol, 75 SMG, 125 rifle, 175 sniper. Evaluate prices alongside the current 75/100/150 MVP script costs so the Prep choice is meaningful. These numbers are recommendations, not approved configuration.
+- Keep 25 coins per verified kill and 100 starting Match Coins initially. Illustrative weapon costs to test: free pistol, 75 SMG, 125 rifle, 175 sniper. Evaluate prices alongside the current 75/100/150 MVP script costs so the Prep choice is meaningful. Milestone 12 adopts these values as initial configurable tuning.
 - Start the false-conviction bonus at 2x and limit it to that player's pending kill earnings. No kill earnings means no free bonus.
 - Consider replacing the undetected streak escalation with a smaller capped multiplier if it causes runaway advantages. No bonus should apply before settlement.
-- Consider making starting purchase credit non-bankable if repeatedly joining/finishing empty matches becomes a source of unearned permanent coins.
-- A minimum of two independent flaggers in sufficiently populated games, strict majority of eligible voters for BAN, abstention handling, a limited accusation budget and a repeat-pair bonus cooldown are candidates to reduce griefing or collusion. Test them before changing the locked existing rule.
+- Milestone 12 makes starting purchase credit non-bankable so repeated empty matches cannot generate permanent coins.
+- Milestone 13 introduces two independent flaggers in sufficiently populated games, strict majority of eligible voters for BAN, abstention handling and a limited accusation budget. Further anti-collusion tuning (such as repeat-pair restrictions) remains a candidate and must preserve the approved false-conviction bonus.
 - Add brief server-verified markers to evidence, such as tracer vs crosshair, speed relative to normal movement and sightline context. Replay clues should support a verdict without displaying a hidden cheat inventory.
 
 ## Player experience
