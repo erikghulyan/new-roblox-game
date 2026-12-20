@@ -29,7 +29,22 @@ local purchase = remotes:WaitForChild("PurchaseCheat") :: RemoteFunction
 local setIntensity = remotes:WaitForChild("SetCheatIntensity") :: RemoteFunction
 local getActive = remotes:WaitForChild("GetActiveCheats") :: RemoteFunction
 local changed = remotes:WaitForChild("ActiveCheatsChanged") :: RemoteEvent
-local points = player:WaitForChild("leaderstats"):WaitForChild("Points") :: IntValue
+local coins = player:WaitForChild("leaderstats"):WaitForChild("Coins") :: IntValue
+
+local function getPendingCoins(): number
+	local value = player:GetAttribute("PendingCoins")
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, math.floor(value))
+	end
+	return 0
+end
+
+local function formatCoins(amount: number): string
+	local rounded = math.max(0, math.floor(amount))
+	local raw = tostring(rounded)
+	local reversed = string.reverse(raw):gsub("(%d%d%d)", "%1,"):gsub(",$", "")
+	return string.reverse(reversed)
+end
 
 local currentTheme: ExecutorTheme = CosmeticsConfig.ExecutorThemesById[CosmeticsConfig.DefaultIds.executorTheme]
 local active: { [string]: boolean } = {}
@@ -189,9 +204,10 @@ close.Position = UDim2.new(1, -40, 0, 10)
 close.Size = UDim2.fromOffset(28, 26)
 close.Modal = true
 
-local balance = label(panel, "Balance", "", 16, currentTheme.accentColor)
+local balance = label(panel, "Balance", "", 15, currentTheme.accentColor)
 balance.Position = UDim2.fromOffset(14, 39)
 balance.Size = UDim2.new(1, -28, 0, 22)
+balance.TextTruncate = Enum.TextTruncate.AtEnd
 
 local streakLabel = label(panel, "Streak", "STREAK: 0 ROUNDS (1.0x)", 13, currentTheme.mutedColor)
 streakLabel.Position = UDim2.fromOffset(14, 61)
@@ -220,13 +236,19 @@ status.TextWrapped = true
 local rows: { [string]: RowRefs } = {}
 
 local function updateRows()
-	balance.Text = string.format("BALANCE: %d PTS", points.Value)
+	local pending = getPendingCoins()
+	if pending > 0 then
+		balance.Text =
+			string.format("BALANCE: %s COINS  |  +%s PENDING (LOCKED)", formatCoins(coins.Value), formatCoins(pending))
+	else
+		balance.Text = string.format("BALANCE: %s COINS", formatCoins(coins.Value))
+	end
 	if undetectedStreak <= 0 then
 		streakLabel.Text = "STREAK: 0 ROUNDS (1.0x)"
 		streakLabel.TextColor3 = currentTheme.mutedColor
 	else
 		streakLabel.Text = string.format(
-			"STREAK: %d %s (%.1fx CASH)",
+			"STREAK: %d %s (%.1fx SETTLEMENT)",
 			undetectedStreak,
 			if undetectedStreak == 1 then "ROUND" else "ROUNDS",
 			streakMultiplier
@@ -255,7 +277,7 @@ local function updateRows()
 
 			local inject = rowRefs.inject
 			inject.Text = if owned then "INJECTED" else "INJECT"
-			inject.TextColor3 = if owned or points.Value >= cheat.cost
+			inject.TextColor3 = if owned or coins.Value >= cheat.cost
 				then currentTheme.accentColor
 				else currentTheme.mutedColor
 			inject.AutoButtonColor = not owned and not busy
@@ -340,7 +362,7 @@ for index, cheat in CheatsConfig.Scripts do
 	local title = label(rowFrame, "ScriptName", cheat.displayName, 15, currentTheme.accentColor)
 	title.Position = UDim2.fromOffset(9, 4)
 	title.Size = UDim2.new(1, -196, 0, 20)
-	local price = label(rowFrame, "Cost", string.format("%d PTS", cheat.cost), 13, currentTheme.accentColor)
+	local price = label(rowFrame, "Cost", string.format("%d COINS", cheat.cost), 13, currentTheme.accentColor)
 	price.Position = UDim2.fromOffset(9, 24)
 	price.Size = UDim2.new(1, -196, 0, 16)
 	local description = label(rowFrame, "Description", cheat.closetDescription, 12, currentTheme.mutedColor)
@@ -445,7 +467,8 @@ local function updatePhase()
 end
 
 changed.OnClientEvent:Connect(applySnapshot)
-points:GetPropertyChangedSignal("Value"):Connect(updateRows)
+coins:GetPropertyChangedSignal("Value"):Connect(updateRows)
+player:GetAttributeChangedSignal("PendingCoins"):Connect(updateRows)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 player:GetAttributeChangedSignal(CosmeticsConfig.AttributeNames.executorTheme):Connect(applyTheme)
 applyTheme()

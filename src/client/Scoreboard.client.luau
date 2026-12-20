@@ -15,7 +15,7 @@ type ScoreEntry = {
 	name: string,
 	kills: number,
 	deaths: number,
-	cash: number,
+	coins: number,
 	bans: number,
 }
 
@@ -31,9 +31,9 @@ type PlayerWatch = {
 	connections: { RBXScriptConnection },
 	leaderstatsChildConn: RBXScriptConnection?,
 	leaderstatsChildRemovedConn: RBXScriptConnection?,
-	pointsValueConn: RBXScriptConnection?,
+	coinsValueConn: RBXScriptConnection?,
 	currentLeaderstats: Instance?,
-	currentPoints: Instance?,
+	currentCoins: Instance?,
 }
 
 local localPlayer = Players.LocalPlayer
@@ -44,7 +44,7 @@ local COLUMNS: { ColumnDef } = {
 	{ name = "Player", header = "PLAYER", xScale = 0.00, wScale = 0.44, align = Enum.TextXAlignment.Left },
 	{ name = "Kills", header = "KILLS", xScale = 0.44, wScale = 0.13, align = Enum.TextXAlignment.Center },
 	{ name = "Deaths", header = "DEATHS", xScale = 0.57, wScale = 0.13, align = Enum.TextXAlignment.Center },
-	{ name = "Cash", header = "CASH", xScale = 0.70, wScale = 0.17, align = Enum.TextXAlignment.Center },
+	{ name = "Coins", header = "COINS", xScale = 0.70, wScale = 0.17, align = Enum.TextXAlignment.Center },
 	{ name = "Bans", header = "BANS", xScale = 0.87, wScale = 0.13, align = Enum.TextXAlignment.Center },
 }
 
@@ -58,14 +58,21 @@ local function readFiniteInt(value: unknown, defaultValue: number): number
 	return defaultValue
 end
 
-local function readPlayerCash(player: Player): number
+local function formatCoins(amount: number): string
+	local rounded = math.max(0, math.floor(amount))
+	local raw = tostring(rounded)
+	local reversed = string.reverse(raw):gsub("(%d%d%d)", "%1,"):gsub(",$", "")
+	return string.reverse(reversed)
+end
+
+local function readPlayerCoins(player: Player): number
 	local leaderstats = player:FindFirstChild("leaderstats")
 	if not leaderstats then
 		return 0
 	end
-	local points = leaderstats:FindFirstChild("Points")
-	if points and (points:IsA("IntValue") or points:IsA("NumberValue")) then
-		return readFiniteInt(points.Value, 0)
+	local coins = leaderstats:FindFirstChild("Coins")
+	if coins and (coins:IsA("IntValue") or coins:IsA("NumberValue")) then
+		return readFiniteInt(coins.Value, 0)
 	end
 	return 0
 end
@@ -272,7 +279,7 @@ local function renderScoreboard()
 			name = player.Name,
 			kills = readFiniteInt(player:GetAttribute("MatchKills"), 0),
 			deaths = readFiniteInt(player:GetAttribute("MatchDeaths"), 0),
-			cash = readPlayerCash(player),
+			coins = readPlayerCoins(player),
 			bans = readFiniteInt(player:GetAttribute("TimesBanned"), 0),
 		})
 	end
@@ -281,8 +288,8 @@ local function renderScoreboard()
 		if a.kills ~= b.kills then
 			return a.kills > b.kills
 		end
-		if a.cash ~= b.cash then
-			return a.cash > b.cash
+		if a.coins ~= b.coins then
+			return a.coins > b.coins
 		end
 		return a.name < b.name
 	end)
@@ -319,7 +326,7 @@ local function renderScoreboard()
 			entry.name,
 			tostring(entry.kills),
 			tostring(entry.deaths),
-			string.format("$%d", entry.cash),
+			formatCoins(entry.coins),
 			tostring(entry.bans),
 		}
 
@@ -385,16 +392,16 @@ end
 -- Per-player dynamic tracking (only safe public stats)
 local playerWatches: { [Player]: PlayerWatch } = {}
 
-local function disconnectPoints(watch: PlayerWatch)
-	if watch.pointsValueConn then
-		watch.pointsValueConn:Disconnect()
-		watch.pointsValueConn = nil
+local function disconnectCoins(watch: PlayerWatch)
+	if watch.coinsValueConn then
+		watch.coinsValueConn:Disconnect()
+		watch.coinsValueConn = nil
 	end
-	watch.currentPoints = nil
+	watch.currentCoins = nil
 end
 
 local function disconnectLeaderstats(watch: PlayerWatch)
-	disconnectPoints(watch)
+	disconnectCoins(watch)
 	if watch.leaderstatsChildConn then
 		watch.leaderstatsChildConn:Disconnect()
 		watch.leaderstatsChildConn = nil
@@ -406,16 +413,16 @@ local function disconnectLeaderstats(watch: PlayerWatch)
 	watch.currentLeaderstats = nil
 end
 
-local function bindPoints(watch: PlayerWatch, pointsInstance: Instance)
-	if not (pointsInstance:IsA("IntValue") or pointsInstance:IsA("NumberValue")) then
+local function bindCoins(watch: PlayerWatch, coinsInstance: Instance)
+	if not (coinsInstance:IsA("IntValue") or coinsInstance:IsA("NumberValue")) then
 		return
 	end
-	if watch.currentPoints == pointsInstance then
+	if watch.currentCoins == coinsInstance then
 		return
 	end
-	disconnectPoints(watch)
-	watch.currentPoints = pointsInstance
-	watch.pointsValueConn = pointsInstance:GetPropertyChangedSignal("Value"):Connect(requestRefresh)
+	disconnectCoins(watch)
+	watch.currentCoins = coinsInstance
+	watch.coinsValueConn = coinsInstance:GetPropertyChangedSignal("Value"):Connect(requestRefresh)
 	requestRefresh()
 end
 
@@ -426,19 +433,19 @@ local function bindLeaderstats(watch: PlayerWatch, leaderstats: Instance)
 	disconnectLeaderstats(watch)
 	watch.currentLeaderstats = leaderstats
 
-	local existingPoints = leaderstats:FindFirstChild("Points")
-	if existingPoints then
-		bindPoints(watch, existingPoints)
+	local existingCoins = leaderstats:FindFirstChild("Coins")
+	if existingCoins then
+		bindCoins(watch, existingCoins)
 	end
 
 	watch.leaderstatsChildConn = leaderstats.ChildAdded:Connect(function(child: Instance)
-		if child.Name == "Points" then
-			bindPoints(watch, child)
+		if child.Name == "Coins" then
+			bindCoins(watch, child)
 		end
 	end)
 	watch.leaderstatsChildRemovedConn = leaderstats.ChildRemoved:Connect(function(child: Instance)
-		if child == watch.currentPoints then
-			disconnectPoints(watch)
+		if child == watch.currentCoins then
+			disconnectCoins(watch)
 			requestRefresh()
 		end
 	end)
@@ -453,9 +460,9 @@ local function watchPlayer(player: Player)
 		connections = {},
 		leaderstatsChildConn = nil,
 		leaderstatsChildRemovedConn = nil,
-		pointsValueConn = nil,
+		coinsValueConn = nil,
 		currentLeaderstats = nil,
-		currentPoints = nil,
+		currentCoins = nil,
 	}
 	playerWatches[player] = watch
 

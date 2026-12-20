@@ -6,10 +6,9 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
-local Config = require(ReplicatedStorage.Shared.Config)
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
-local PointsManager = require(script.Parent.PointsManager)
+local CoinsManager = require(script.Parent.CoinsManager)
 
 type CheatIntensity = CheatsConfig.CheatIntensity
 type Snapshot = CheatsConfig.Snapshot
@@ -40,7 +39,6 @@ local SPINBOT_FORCE_NAME = "SpinbotLift"
 
 local CheatManager = {}
 local started = false
-local roundStreakResolved = false
 local states: { [Player]: PlayerState } = {}
 local cheatedThisRound: { [number]: boolean } = {}
 local undetectedStreaks: { [number]: number } = {}
@@ -174,40 +172,37 @@ function CheatManager.WasCheating(playerOrUserId: Player | number): boolean
 	return false
 end
 
-function CheatManager.OnRoundResolved(accusedUserId: number?, outcome: string?)
-	if roundStreakResolved then
-		return
+function CheatManager.ResolvePlayerRoundOutcome(
+	userId: number,
+	accusedUserId: number?,
+	outcome: string?
+): (boolean, number)
+	if not CheatManager.WasCheating(userId) then
+		return false, 1.0
 	end
-	roundStreakResolved = true
 
-	for _, player in Players:GetPlayers() do
-		if CheatManager.WasCheating(player) then
-			if player.UserId == accusedUserId and outcome == "EXPOSED" then
-				undetectedStreaks[player.UserId] = 0
-			else
-				local nextStreak = (undetectedStreaks[player.UserId] or 0) + 1
-				undetectedStreaks[player.UserId] = nextStreak
-				MatchStats.RecordUndetectedRound(player)
-				DataManager.RecordBestStreak(player, nextStreak)
-				local mult = CheatsConfig.GetStreakMultiplier(nextStreak)
-				if player.UserId == accusedUserId and outcome == "UNDETECTED" then
-					local extra = math.round((mult - 1) * Config.TribunalUndetectedReward)
-					if extra > 0 then
-						PointsManager.AddPoints(player, extra)
-					end
-				else
-					local bonus = math.round(Config.UndetectedStreakBaseBonus * mult)
-					if bonus > 0 then
-						PointsManager.AddPoints(player, bonus)
-					end
-				end
-			end
-
+	local player = Players:GetPlayerByUserId(userId)
+	if userId == accusedUserId and outcome == "EXPOSED" then
+		undetectedStreaks[userId] = 0
+		if player and player.Parent == Players then
 			local state = stateFor(player)
 			state.revision += 1
 			fireChanged(player)
 		end
+		return true, 0
 	end
+
+	local nextStreak = (undetectedStreaks[userId] or 0) + 1
+	undetectedStreaks[userId] = nextStreak
+	local mult = CheatsConfig.GetStreakMultiplier(nextStreak)
+	if player and player.Parent == Players then
+		MatchStats.RecordUndetectedRound(player)
+		DataManager.RecordBestStreak(player, nextStreak)
+		local state = stateFor(player)
+		state.revision += 1
+		fireChanged(player)
+	end
+	return true, mult
 end
 
 local function updateSpinHeartbeat()
@@ -591,8 +586,8 @@ function CheatManager.Start()
 		if state.active[cheat.id] then
 			return false, "Script already injected.", snapshot(player)
 		end
-		if not PointsManager.DeductPoints(player, cheat.cost) then
-			return false, "Insufficient points.", snapshot(player)
+		if not CoinsManager.DeductMatchCoins(player, cheat.cost) then
+			return false, "Insufficient Coins.", snapshot(player)
 		end
 		state.active[cheat.id] = true
 		state.revision += 1
@@ -643,11 +638,7 @@ function CheatManager.Start()
 
 	roundState:GetAttributeChangedSignal("Phase"):Connect(function()
 		local phase = roundState:GetAttribute("Phase")
-		if phase == "Prep" then
-			roundStreakResolved = false
-			CheatManager.RestoreAllMovement()
-		elseif phase == "Firefight" then
-			roundStreakResolved = false
+		if phase == "Firefight" then
 			for _, player in Players:GetPlayers() do
 				local character = player.Character
 				if

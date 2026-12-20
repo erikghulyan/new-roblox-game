@@ -239,8 +239,8 @@ function CosmeticManager.Start()
 		end
 
 		if item.cost > 0 then
-			if not DataManager.DeductLobbyPoints(player, item.cost) then
-				return false, "Insufficient Lobby Points.", cloneSnapshot(state)
+			if not DataManager.DeductLobbyCoins(player, item.cost) then
+				return false, "Insufficient Lobby Coins.", cloneSnapshot(state)
 			end
 		end
 

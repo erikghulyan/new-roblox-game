@@ -9,8 +9,6 @@ export type SoundPresetKey =
 	| "shot_smg"
 	| "shot_rifle"
 	| "shot_sniper"
-	| "shot_foam"
-	| "shot_tomato"
 	| "headshot"
 	| "buy"
 	| "inject"
@@ -30,8 +28,6 @@ local PRESETS: { [string]: PresetSpec } = table.freeze({
 	shot_smg = table.freeze({ playbackSpeed = 1.28, volume = 0.32 }),
 	shot_rifle = table.freeze({ playbackSpeed = 0.78, volume = 0.52 }),
 	shot_sniper = table.freeze({ playbackSpeed = 0.46, volume = 0.75 }),
-	shot_foam = table.freeze({ playbackSpeed = 1.55, volume = 0.28 }),
-	shot_tomato = table.freeze({ playbackSpeed = 0.62, volume = 0.42 }),
 	headshot = table.freeze({ playbackSpeed = 1.75, volume = 0.85 }),
 	buy = table.freeze({ playbackSpeed = 1.45, volume = 0.45 }),
 	inject = table.freeze({ playbackSpeed = 1.95, volume = 0.42 }),

@@ -120,7 +120,7 @@ return table.freeze({
 	Weapons = table.freeze(weapons),
 	ById = table.freeze(byId),
 	SilentAimFovDegrees = 15,
-	EliminationPoints = 25,
+	EliminationPendingCoins = 25,
 	MaxCameraDistance = 5,
 	StudioDummyEnabled = true,
 	MoveSpeedThreshold = 1.5,

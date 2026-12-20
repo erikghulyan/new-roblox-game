@@ -5,11 +5,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
-local SharedConfig = require(ReplicatedStorage.Shared.Config)
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local CheatManager = require(script.Parent.CheatManager)
+local CoinsManager = require(script.Parent.CoinsManager)
 local MatchStats = require(script.Parent.MatchStats)
-local PointsManager = require(script.Parent.PointsManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
 local TribunalManager = require(script.Parent.TribunalManager)
@@ -316,43 +315,12 @@ function WeaponServer.Start()
 		setup(player)
 	end
 
-	local function enforceExposedNerf(player: Player, onlyIfChanged: boolean)
-		if TribunalManager.GetActivePunishment(player) ~= "exposedNerf" then
-			return
-		end
-		local state = states[player]
-		if not state then
-			return
-		end
-		if onlyIfChanged and state.equippedWeaponId == Config.DefaultWeaponId then
-			return
-		end
-		state.equippedWeaponId = Config.DefaultWeaponId
-		refreshMagazine(player)
-		equippedChanged:FireClient(player, state.equippedWeaponId, table.clone(state.owned))
-	end
-
 	roundState:GetAttributeChangedSignal("Phase"):Connect(function()
 		local phase = roundState:GetAttribute("Phase")
 		if phase == "Intermission" then
 			for _, player in Players:GetPlayers() do
 				resetLoadout(player)
 			end
-		elseif phase == "Prep" then
-			for _, player in Players:GetPlayers() do
-				refreshMagazine(player)
-				enforceExposedNerf(player, false)
-			end
-			task.defer(function()
-				if roundState:GetAttribute("Phase") ~= "Prep" then
-					return
-				end
-				for _, player in Players:GetPlayers() do
-					if player.Parent == Players then
-						enforceExposedNerf(player, true)
-					end
-				end
-			end)
 		else
 			for _, player in Players:GetPlayers() do
 				refreshMagazine(player)
@@ -384,9 +352,6 @@ function WeaponServer.Start()
 		if roundState:GetAttribute("Phase") ~= "Prep" then
 			return false, "Weapon shop is only open during Prep.", state.equippedWeaponId
 		end
-		if TribunalManager.GetActivePunishment(player) ~= nil then
-			return false, "Restricted during punishment round.", state.equippedWeaponId
-		end
 		if typeof(weaponId) ~= "string" then
 			return false, "Unknown weapon.", state.equippedWeaponId
 		end
@@ -410,8 +375,8 @@ function WeaponServer.Start()
 			return true, weapon.displayName .. " equipped.", weapon.id
 		end
 
-		if not PointsManager.DeductPoints(player, weapon.cost) then
-			return false, "Insufficient cash.", state.equippedWeaponId
+		if not CoinsManager.DeductMatchCoins(player, weapon.cost) then
+			return false, "Insufficient Coins.", state.equippedWeaponId
 		end
 
 		state.owned[weapon.id] = true
@@ -460,25 +425,19 @@ function WeaponServer.Start()
 		weapon: WeaponSpec,
 		target: Model,
 		headshot: boolean,
-		hitPosition: Vector3,
-		damageOverride: number?
+		hitPosition: Vector3
 	)
 		local humanoid = livingHumanoid(target)
 		if not humanoid then
 			return
 		end
-		local damage = if damageOverride ~= nil
-			then damageOverride
-			elseif headshot then weapon.headDamage
-			else weapon.bodyDamage
+		local damage = if headshot then weapon.headDamage else weapon.bodyDamage
 		local before = humanoid.Health
 		humanoid:TakeDamage(damage)
 		if humanoid.Health < before then
 			local eliminated = humanoid.Health <= 0
 			hitmarker:FireClient(shooter, headshot, eliminated, damage, hitPosition)
 			if eliminated then
-				PointsManager.AddPoints(shooter, Config.EliminationPoints)
-				MatchStats.RecordKill(shooter)
 				local victim = Players:GetPlayerFromCharacter(target)
 				local victimName = if victim then victim.Name else humanoid.DisplayName
 				killFeed:FireAllClients({
@@ -488,6 +447,8 @@ function WeaponServer.Start()
 					headshot = headshot,
 				})
 				if victim then
+					CoinsManager.RecordKillPending(shooter, victim)
+					MatchStats.RecordKill(shooter)
 					MatchStats.RecordDeath(victim)
 					TribunalManager.OnPlayerEliminated(shooter, victim)
 				end
@@ -501,11 +462,6 @@ function WeaponServer.Start()
 		if not character or not head or not state or state.reloading or state.ammo <= 0 then
 			return
 		end
-		local punishment = TribunalManager.GetActivePunishment(player)
-		if punishment == "banCage" then
-			return
-		end
-		local isExposedNerf = punishment == "exposedNerf"
 		local root = character:FindFirstChild("HumanoidRootPart")
 		local shooterHumanoid = livingHumanoid(character)
 		if not root or not root:IsA("BasePart") or not shooterHumanoid then
@@ -600,18 +556,11 @@ function WeaponServer.Start()
 			elseif result then result.Position
 			else origin + spreadDirection * weapon.range
 		local muzzle = origin - Vector3.new(0, 0.65, 0) + direction * 0.4
-		local effectWeaponId: string = if isExposedNerf then "foam" else weapon.id
-		effect:FireAllClients(muzzle, impact, effectWeaponId)
+		effect:FireAllClients(muzzle, impact, weapon.id)
 		ReplayRecorder.RecordShot(player, direction, muzzle, impact)
 
 		if hitTarget and hitPos then
-			local damageOverride: number? = nil
-			if isExposedNerf then
-				damageOverride = if hitHeadshot
-					then SharedConfig.FoamPistolHeadDamage
-					else SharedConfig.FoamPistolBodyDamage
-			end
-			applyTargetHit(player, weapon, hitTarget, hitHeadshot, hitPos, damageOverride)
+			applyTargetHit(player, weapon, hitTarget, hitHeadshot, hitPos)
 		end
 	end)
 

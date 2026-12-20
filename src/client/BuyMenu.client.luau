@@ -18,7 +18,7 @@ local weaponRemotes = ReplicatedStorage:WaitForChild("WeaponRemotes")
 local purchaseWeapon = weaponRemotes:WaitForChild("PurchaseWeapon") :: RemoteFunction
 local getWeaponLoadout = weaponRemotes:WaitForChild("GetWeaponLoadout") :: RemoteFunction
 local equippedWeaponChanged = weaponRemotes:WaitForChild("EquippedWeaponChanged") :: RemoteEvent
-local points = player:WaitForChild("leaderstats"):WaitForChild("Points") :: IntValue
+local coins = player:WaitForChild("leaderstats"):WaitForChild("Coins") :: IntValue
 
 local Colors = UITheme.Colors
 local Fonts = UITheme.Fonts
@@ -30,11 +30,19 @@ local owned: { [string]: boolean } = {
 }
 local inFlight = false
 
-local function formatDollars(amount: number): string
+local function formatCoins(amount: number): string
 	local rounded = math.max(0, math.round(amount))
 	local raw = tostring(rounded)
 	local reversed = string.reverse(raw):gsub("(%d%d%d)", "%1,"):gsub(",$", "")
-	return "$" .. string.reverse(reversed)
+	return string.reverse(reversed)
+end
+
+local function getPendingCoins(): number
+	local value = player:GetAttribute("PendingCoins")
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, math.floor(value))
+	end
+	return 0
 end
 
 local gui = Instance.new("ScreenGui")
@@ -103,9 +111,9 @@ local titleLabel = makeLabel(panel, "Title", "WEAPON SHOP", Fonts.Heading, 20, C
 titleLabel.Position = UDim2.fromOffset(14, 10)
 titleLabel.Size = UDim2.new(1, -60, 0, 24)
 
-local cashLabel = makeLabel(panel, "Cash", "CASH: $0", Fonts.Heading, 15, Colors.AccentGreen)
-cashLabel.Position = UDim2.fromOffset(14, 34)
-cashLabel.Size = UDim2.new(1, -60, 0, 20)
+local coinsLabel = makeLabel(panel, "Coins", "COINS: 0", Fonts.Heading, 15, Colors.AccentGreen)
+coinsLabel.Position = UDim2.fromOffset(14, 34)
+coinsLabel.Size = UDim2.new(1, -60, 0, 20)
 
 local closeButton = Instance.new("TextButton")
 closeButton.Name = "Close"
@@ -140,7 +148,13 @@ type RowWidgets = {
 local rowWidgets: { [string]: RowWidgets } = {}
 
 local function updateUI()
-	cashLabel.Text = string.format("CASH: $%d", points.Value)
+	local pending = getPendingCoins()
+	if pending > 0 then
+		coinsLabel.Text =
+			string.format("COINS: %s  |  +%s PENDING (LOCKED)", formatCoins(coins.Value), formatCoins(pending))
+	else
+		coinsLabel.Text = string.format("COINS: %s", formatCoins(coins.Value))
+	end
 	for _, weaponId in WeaponConfig.Order do
 		local entry = rowWidgets[weaponId]
 		if not entry then
@@ -149,7 +163,7 @@ local function updateUI()
 		local spec = entry.spec
 		local isEquipped = equippedWeaponId == spec.id
 		local isOwned = owned[spec.id] == true or spec.cost == 0
-		local canAfford = points.Value >= spec.cost
+		local canAfford = coins.Value >= spec.cost
 
 		if isEquipped then
 			entry.stroke.Color = Colors.AccentGreen
@@ -170,7 +184,7 @@ local function updateUI()
 		elseif canAfford then
 			entry.stroke.Color = Colors.Border
 			entry.priceLabel.TextColor3 = Colors.AccentGold
-			entry.actionButton.Text = "BUY " .. formatDollars(spec.cost)
+			entry.actionButton.Text = string.format("BUY %s", formatCoins(spec.cost))
 			entry.actionButton.TextColor3 = Colors.AccentGold
 			entry.actionButton.BackgroundColor3 = Colors.ButtonDefault
 			entry.actionStroke.Color = Colors.AccentGold
@@ -178,7 +192,7 @@ local function updateUI()
 		else
 			entry.stroke.Color = Colors.Border
 			entry.priceLabel.TextColor3 = Colors.TextMuted
-			entry.actionButton.Text = "BUY " .. formatDollars(spec.cost)
+			entry.actionButton.Text = string.format("BUY %s", formatCoins(spec.cost))
 			entry.actionButton.TextColor3 = Colors.TextMuted
 			entry.actionButton.BackgroundColor3 = Colors.ButtonDisabled
 			entry.actionStroke.Color = Colors.Border
@@ -285,7 +299,7 @@ for index, weaponId in WeaponConfig.Order do
 	weaponName.Position = UDim2.fromOffset(40, 7)
 	weaponName.Size = UDim2.fromOffset(136, 22)
 
-	local priceText = if spec.cost <= 0 then "FREE" else formatDollars(spec.cost)
+	local priceText = if spec.cost <= 0 then "FREE" else string.format("%s Coins", formatCoins(spec.cost))
 	local priceLabel = makeLabel(row, "Price", priceText, Fonts.Heading, 14, Colors.AccentGold)
 	priceLabel.Position = UDim2.fromOffset(180, 8)
 	priceLabel.Size = UDim2.new(1, -310, 0, 20)
@@ -488,7 +502,8 @@ local function updatePhase()
 end
 
 equippedWeaponChanged.OnClientEvent:Connect(applyLoadout)
-points:GetPropertyChangedSignal("Value"):Connect(updateUI)
+coins:GetPropertyChangedSignal("Value"):Connect(updateUI)
+player:GetAttributeChangedSignal("PendingCoins"):Connect(updateUI)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 
 updateUI()

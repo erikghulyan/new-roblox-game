@@ -16,7 +16,7 @@ export type StandingEntry = {
 	kills: number,
 	deaths: number,
 	timesBanned: number,
-	cash: number,
+	coins: number,
 }
 
 export type MatchSummaryData = {
@@ -64,11 +64,11 @@ local function publishSafeAttributes(player: Player, entry: PlayerMatchStats)
 	player:SetAttribute("TimesBanned", entry.timesBanned)
 end
 
-local function getPlayerCash(player: Player): number
+local function getPlayerCoins(player: Player): number
 	local leaderstats = player:FindFirstChild("leaderstats")
-	local points = if leaderstats then leaderstats:FindFirstChild("Points") else nil
-	if points and points:IsA("IntValue") then
-		return points.Value
+	local coins = if leaderstats then leaderstats:FindFirstChild("Coins") else nil
+	if coins and coins:IsA("IntValue") then
+		return coins.Value
 	end
 	return 0
 end
@@ -123,7 +123,7 @@ function MatchStats.ComputeMatchSummary(players: { Player }): MatchSummaryData
 			continue
 		end
 		local entry = ensureEntry(player)
-		local cash = getPlayerCash(player)
+		local coins = getPlayerCoins(player)
 
 		if entry.kills > 0 and (topFragger == nil or entry.kills > topFragger.value) then
 			topFragger = {
@@ -157,7 +157,7 @@ function MatchStats.ComputeMatchSummary(players: { Player }): MatchSummaryData
 			kills = entry.kills,
 			deaths = entry.deaths,
 			timesBanned = entry.timesBanned,
-			cash = cash,
+			coins = coins,
 		})
 	end
 
@@ -165,8 +165,8 @@ function MatchStats.ComputeMatchSummary(players: { Player }): MatchSummaryData
 		if a.kills ~= b.kills then
 			return a.kills > b.kills
 		end
-		if a.cash ~= b.cash then
-			return a.cash > b.cash
+		if a.coins ~= b.coins then
+			return a.coins > b.coins
 		end
 		return a.name < b.name
 	end)

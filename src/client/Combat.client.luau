@@ -9,7 +9,6 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
-local GameConfig = require(ReplicatedStorage.Shared.Config)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local ViewmodelController = require(script.Parent.ViewmodelController)
@@ -24,7 +23,6 @@ local reload = remotes:WaitForChild("ReloadWeapon") :: RemoteEvent
 local shotEffect = remotes:WaitForChild("ShotEffect") :: RemoteEvent
 local hitmarker = remotes:WaitForChild("Hitmarker") :: RemoteEvent
 local killFeedEvent = remotes:WaitForChild("KillFeedEvent") :: RemoteEvent
-local fireTomato = ReplicatedStorage:WaitForChild("TribunalRemotes"):WaitForChild("FireTomato") :: RemoteEvent
 
 local BASE_CROSSHAIR_GAP_PX = 6
 local MAX_CROSSHAIR_GAP_PX = 34
@@ -43,16 +41,6 @@ local function getCurrentWeapon(): WeaponSpec
 		end
 	end
 	return Config.ById[Config.DefaultWeaponId]
-end
-
-local function getViewmodelWeaponKey(weapon: WeaponSpec): string
-	local punishment = player:GetAttribute("ActivePunishment")
-	if punishment == "banCage" then
-		return "tomato"
-	elseif punishment == "exposedNerf" then
-		return "foam"
-	end
-	return weapon.id
 end
 
 local function getBaseCameraFov(): number
@@ -159,17 +147,6 @@ local ammoLabel = label("Ammo", "", 32, 29, 41)
 local reloadLabel = label("Reload", "", 13, 72, 20)
 
 local function updateAmmo()
-	local punishment = player:GetAttribute("ActivePunishment")
-	if punishment == "banCage" then
-		weaponLabel.Text = "TOMATO LAUNCHER"
-		weaponLabel.TextColor3 = UITheme.Colors.AccentRed
-		ammoLabel.Text = "INF"
-		ammoLabel.TextColor3 = UITheme.Colors.TextPrimary
-		reloadLabel.Text = "BANNED  •  LMB TOSS"
-		reloadLabel.TextColor3 = UITheme.Colors.AccentRed
-		return
-	end
-
 	local weapon = getCurrentWeapon()
 	local ammo = player:GetAttribute("WeaponAmmo")
 	local magSizeAttr = player:GetAttribute("WeaponMagSize")
@@ -179,17 +156,6 @@ local function updateAmmo()
 
 	ammoLabel.Text = string.format("%02d / %02d", count, magSize)
 	ammoLabel.TextColor3 = UITheme.Colors.TextPrimary
-
-	if punishment == "exposedNerf" then
-		weaponLabel.Text = "Foam Pistol (EXPOSED)"
-		weaponLabel.TextColor3 = UITheme.Colors.AccentOrange
-		reloadLabel.Text = if reloading
-			then "RELOADING..."
-			elseif count == 0 then "R  RELOAD REQUIRED"
-			else "EXPOSED  •  R  RELOAD"
-		reloadLabel.TextColor3 = UITheme.Colors.AccentOrange
-		return
-	end
 
 	weaponLabel.Text = weapon.displayName
 	weaponLabel.TextColor3 = UITheme.Colors.TextSecondary
@@ -386,34 +352,18 @@ local function shoot()
 	if not combat or not isAlive() or UserInputService:GetFocusedTextBox() then
 		return
 	end
-	local punishment = player:GetAttribute("ActivePunishment")
-	local camera = Workspace.CurrentCamera
-	local now = time()
-	if punishment == "banCage" then
-		if camera and now >= nextShot then
-			nextShot = now + GameConfig.TomatoCooldown
-			fireTomato:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
-			AudioHelper.Play("shot_tomato")
-			ViewmodelController.TriggerFireKick("tomato")
-		end
-		return
-	end
-
 	local ammo = player:GetAttribute("WeaponAmmo")
 	if typeof(ammo) ~= "number" or ammo <= 0 or player:GetAttribute("WeaponReloading") == true then
 		return
 	end
 	local weapon = getCurrentWeapon()
+	local camera = Workspace.CurrentCamera
+	local now = time()
 	if camera and now >= nextShot then
 		nextShot = now + weapon.fireRate + 0.015
 		fire:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
-		local vmKey = getViewmodelWeaponKey(weapon)
-		if punishment == "exposedNerf" then
-			AudioHelper.Play("shot_foam")
-		else
-			AudioHelper.Play("shot_" .. weapon.id)
-		end
-		ViewmodelController.TriggerFireKick(vmKey)
+		AudioHelper.Play("shot_" .. weapon.id)
+		ViewmodelController.TriggerFireKick(weapon.id)
 		targetRecoilRad = math.min(math.rad(weapon.maxRecoilDeg), targetRecoilRad + math.rad(weapon.recoilKickDeg))
 		lastRecoilShotTime = now
 	end
@@ -421,22 +371,12 @@ end
 
 fireAction.Pressed:Connect(shoot)
 RunService.Heartbeat:Connect(function()
-	if
-		combat
-		and player:GetAttribute("ActivePunishment") ~= "banCage"
-		and fireAction:GetState() == true
-		and getCurrentWeapon().automatic
-	then
+	if combat and fireAction:GetState() == true and getCurrentWeapon().automatic then
 		shoot()
 	end
 end)
 reloadAction.Pressed:Connect(function()
-	if
-		combat
-		and player:GetAttribute("ActivePunishment") ~= "banCage"
-		and isAlive()
-		and not UserInputService:GetFocusedTextBox()
-	then
+	if combat and isAlive() and not UserInputService:GetFocusedTextBox() then
 		reload:FireServer()
 	end
 end)
@@ -544,10 +484,7 @@ shotEffect.OnClientEvent:Connect(function(origin: unknown, impact: unknown, weap
 	tracer.CanQuery = false
 	tracer.CastShadow = false
 	tracer.Material = Enum.Material.Neon
-	tracer.Color = if weaponId == "foam"
-		then Color3.fromRGB(80, 235, 255)
-		elseif spec then spec.tracerColor
-		else Color3.fromRGB(255, 211, 110)
+	tracer.Color = if spec then spec.tracerColor else Color3.fromRGB(255, 211, 110)
 	tracer.Size = Vector3.new(0.075, 0.075, length)
 	tracer.CFrame = CFrame.lookAt((origin + impact) / 2, impact)
 	tracer.Parent = Workspace
@@ -630,14 +567,13 @@ local function onRenderStep(dt: number)
 	end
 
 	-- First-person viewmodel & zero-drift FOV punch
-	local vmWeaponKey = getViewmodelWeaponKey(weapon)
 	local vmVisible = inFirefight
 		and not killcamActive
 		and not flagMenuOpen
 		and alive
 		and camera ~= nil
 		and camera.CameraType == Enum.CameraType.Custom
-	ViewmodelController.Update(dt, camera, vmVisible, vmWeaponKey, horizontalSpeed, isReloading)
+	ViewmodelController.Update(dt, camera, vmVisible, weapon.id, horizontalSpeed, isReloading)
 
 	local baseFov = getBaseCameraFov()
 	if inFirefight and not killcamActive and camera and camera.CameraType == Enum.CameraType.Custom then
@@ -737,7 +673,6 @@ local function watchCharacter(character: Model)
 end
 
 player:GetAttributeChangedSignal("EquippedWeaponId"):Connect(updateAmmo)
-player:GetAttributeChangedSignal("ActivePunishment"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponAmmo"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponMagSize"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponReloading"):Connect(updateAmmo)

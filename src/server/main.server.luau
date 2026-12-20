@@ -2,7 +2,7 @@
 
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
-local PointsManager = require(script.Parent.PointsManager)
+local CoinsManager = require(script.Parent.CoinsManager)
 local RoundManager = require(script.Parent.RoundManager)
 local ArenaManager = require(script.Parent.ArenaManager)
 local CosmeticManager = require(script.Parent.CosmeticManager)
@@ -13,7 +13,7 @@ local WeaponServer = require(script.Parent.WeaponServer)
 
 DataManager.Start()
 MatchStats.Start()
-PointsManager.Start()
+CoinsManager.Start()
 RoundManager.Start()
 ArenaManager.Start()
 CosmeticManager.Start()

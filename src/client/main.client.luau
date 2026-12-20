@@ -3,10 +3,39 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
-local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+type RoundSettlementPayload = Config.RoundSettlementPayload
+
+local Colors = UITheme.Colors
+local Fonts = UITheme.Fonts
+local Radii = UITheme.Radii
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 local roundState = ReplicatedStorage:WaitForChild("RoundState")
+
+local function formatCoins(amount: number): string
+	local rounded = math.max(0, math.floor(amount))
+	local raw = tostring(rounded)
+	local reversed = string.reverse(raw):gsub("(%d%d%d)", "%1,"):gsub(",$", "")
+	return string.reverse(reversed)
+end
+
+local function readFiniteInt(value: unknown, defaultValue: number): number
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, math.floor(value))
+	end
+	return defaultValue
+end
+
+local function readFiniteNumber(value: unknown, defaultValue: number): number
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, value)
+	end
+	return defaultValue
+end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "RoundHUD"
@@ -17,21 +46,21 @@ panel.Name = "RoundPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0)
 panel.Position = UDim2.new(0.5, 0, 0, 12)
 panel.Size = UDim2.fromOffset(220, 94)
-panel.BackgroundColor3 = UITheme.Colors.BgPrimary
+panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.1
 panel.BorderSizePixel = 0
 panel.Parent = gui
 
-UITheme.ApplyCorner(panel, UITheme.Radii.Md)
-UITheme.ApplyStroke(panel, UITheme.Colors.Border, 1, 0.15)
+UITheme.ApplyCorner(panel, Radii.Md)
+UITheme.ApplyStroke(panel, Colors.Border, 1, 0.15)
 
 local phaseLabel = Instance.new("TextLabel")
 phaseLabel.Name = "Phase"
 phaseLabel.Size = UDim2.new(1, 0, 0, 26)
 phaseLabel.Position = UDim2.fromOffset(0, 4)
 phaseLabel.BackgroundTransparency = 1
-phaseLabel.Font = UITheme.Fonts.Heading
-phaseLabel.TextColor3 = UITheme.Colors.AccentGold
+phaseLabel.Font = Fonts.Heading
+phaseLabel.TextColor3 = Colors.AccentGold
 phaseLabel.TextSize = 16
 phaseLabel.Parent = panel
 
@@ -40,8 +69,8 @@ timerLabel.Name = "Countdown"
 timerLabel.Size = UDim2.new(1, 0, 0, 38)
 timerLabel.Position = UDim2.fromOffset(0, 28)
 timerLabel.BackgroundTransparency = 1
-timerLabel.Font = UITheme.Fonts.Heading
-timerLabel.TextColor3 = UITheme.Colors.TextPrimary
+timerLabel.Font = Fonts.Heading
+timerLabel.TextColor3 = Colors.TextPrimary
 timerLabel.TextSize = 30
 timerLabel.Parent = panel
 
@@ -50,10 +79,146 @@ roundLabel.Name = "RoundNumber"
 roundLabel.Size = UDim2.new(1, 0, 0, 20)
 roundLabel.Position = UDim2.fromOffset(0, 68)
 roundLabel.BackgroundTransparency = 1
-roundLabel.Font = UITheme.Fonts.Body
-roundLabel.TextColor3 = UITheme.Colors.TextSecondary
+roundLabel.Font = Fonts.Body
+roundLabel.TextColor3 = Colors.TextSecondary
 roundLabel.TextSize = 12
 roundLabel.Parent = panel
+
+-- Wallet HUD pill right below RoundPanel
+local walletPanel = Instance.new("Frame")
+walletPanel.Name = "WalletPanel"
+walletPanel.AnchorPoint = Vector2.new(0.5, 0)
+walletPanel.Position = UDim2.new(0.5, 0, 0, 112)
+walletPanel.Size = UDim2.fromOffset(260, 32)
+walletPanel.BackgroundColor3 = Colors.BgPrimary
+walletPanel.BackgroundTransparency = 0.1
+walletPanel.BorderSizePixel = 0
+walletPanel.Parent = gui
+
+UITheme.ApplyCorner(walletPanel, Radii.Md)
+UITheme.ApplyStroke(walletPanel, Colors.Border, 1, 0.15)
+
+local walletLabel = Instance.new("TextLabel")
+walletLabel.Name = "WalletText"
+walletLabel.Size = UDim2.new(1, -16, 1, 0)
+walletLabel.Position = UDim2.fromOffset(8, 0)
+walletLabel.BackgroundTransparency = 1
+walletLabel.Font = Fonts.Heading
+walletLabel.TextColor3 = Colors.AccentGreen
+walletLabel.TextSize = 13
+walletLabel.RichText = true
+walletLabel.TextXAlignment = Enum.TextXAlignment.Center
+walletLabel.TextYAlignment = Enum.TextYAlignment.Center
+walletLabel.TextTruncate = Enum.TextTruncate.AtEnd
+walletLabel.Text = "0 Coins"
+walletLabel.Parent = walletPanel
+
+-- Round Settlement Banner (auto-hides after 5s)
+local settlementBanner = Instance.new("Frame")
+settlementBanner.Name = "SettlementBanner"
+settlementBanner.AnchorPoint = Vector2.new(0.5, 0)
+settlementBanner.Position = UDim2.new(0.5, 0, 0, 152)
+settlementBanner.Size = UDim2.fromOffset(440, 56)
+settlementBanner.BackgroundColor3 = Colors.BgPrimary
+settlementBanner.BackgroundTransparency = 0.06
+settlementBanner.BorderSizePixel = 0
+settlementBanner.Visible = false
+settlementBanner.Parent = gui
+
+UITheme.ApplyCorner(settlementBanner, Radii.Md)
+local settlementStroke = UITheme.ApplyStroke(settlementBanner, Colors.AccentGreen, 1.5, 0.05)
+
+local settlementTitle = Instance.new("TextLabel")
+settlementTitle.Name = "Title"
+settlementTitle.Position = UDim2.fromOffset(12, 8)
+settlementTitle.Size = UDim2.new(1, -24, 0, 22)
+settlementTitle.BackgroundTransparency = 1
+settlementTitle.Font = Fonts.Heading
+settlementTitle.TextSize = 15
+settlementTitle.TextColor3 = Colors.TextPrimary
+settlementTitle.TextXAlignment = Enum.TextXAlignment.Center
+settlementTitle.TextYAlignment = Enum.TextYAlignment.Center
+settlementTitle.TextTruncate = Enum.TextTruncate.AtEnd
+settlementTitle.Text = ""
+settlementTitle.Parent = settlementBanner
+
+local settlementSubtitle = Instance.new("TextLabel")
+settlementSubtitle.Name = "Subtitle"
+settlementSubtitle.Position = UDim2.fromOffset(12, 30)
+settlementSubtitle.Size = UDim2.new(1, -24, 0, 18)
+settlementSubtitle.BackgroundTransparency = 1
+settlementSubtitle.Font = Fonts.Body
+settlementSubtitle.TextSize = 12
+settlementSubtitle.TextColor3 = Colors.TextSecondary
+settlementSubtitle.TextXAlignment = Enum.TextXAlignment.Center
+settlementSubtitle.TextYAlignment = Enum.TextYAlignment.Center
+settlementSubtitle.TextTruncate = Enum.TextTruncate.AtEnd
+settlementSubtitle.Text = ""
+settlementSubtitle.Parent = settlementBanner
+
+local coinsValue: IntValue? = nil
+local function updateWallet()
+	local confirmed = if coinsValue then readFiniteInt(coinsValue.Value, 0) else 0
+	local pending = readFiniteInt(player:GetAttribute("PendingCoins"), 0)
+	if pending > 0 then
+		walletLabel.Text = string.format(
+			'%s Coins  |  <font color="#FFCE56">+%s Pending</font>',
+			formatCoins(confirmed),
+			formatCoins(pending)
+		)
+	else
+		walletLabel.Text = string.format("%s Coins", formatCoins(confirmed))
+	end
+end
+
+local settlementToken = 0
+local function showSettlementBanner(rawPayload: unknown)
+	if typeof(rawPayload) ~= "table" then
+		return
+	end
+	local payload = rawPayload :: RoundSettlementPayload
+	local reason = if typeof(payload.reason) == "string" then payload.reason else "LEGIT"
+	local pendingBase = readFiniteInt(payload.pendingBase, 0)
+	local settledAmount = readFiniteInt(payload.settledAmount, 0)
+	local multiplier = readFiniteNumber(payload.multiplier, 1.0)
+	local forfeited = payload.forfeited == true
+
+	local accentColor = Colors.AccentGreen
+	local titleText = ""
+	local subtitleText = ""
+
+	if reason == "EXPOSED" or forfeited then
+		accentColor = Colors.AccentRed
+		titleText = "ROUND SETTLED: +0 COINS (FORFEITED)"
+		subtitleText = string.format("EXPOSED — %d Pending Coins lost", pendingBase)
+	elseif reason == "FALSE_CONVICTION" then
+		accentColor = Colors.AccentGold
+		titleText = string.format("ROUND SETTLED: +%d COINS (%.1fx)", settledAmount, multiplier)
+		subtitleText = string.format("SKILL ISSUE BONUS — %d Pending Coins", pendingBase)
+	elseif reason == "UNDETECTED" then
+		accentColor = Colors.AccentPurple
+		titleText = string.format("ROUND SETTLED: +%d COINS (%.1fx)", settledAmount, multiplier)
+		subtitleText = string.format("UNDETECTED STREAK — %d Pending Coins", pendingBase)
+	else
+		accentColor = Colors.AccentGreen
+		titleText = string.format("ROUND SETTLED: +%d COINS", settledAmount)
+		subtitleText = if reason == "ACQUITTED" then "ACQUITTED — Earnings protected" else "Round earnings secured"
+	end
+
+	settlementStroke.Color = accentColor
+	settlementTitle.TextColor3 = accentColor
+	settlementTitle.Text = titleText
+	settlementSubtitle.Text = subtitleText
+	settlementBanner.Visible = true
+
+	settlementToken += 1
+	local currentToken = settlementToken
+	task.delay(5, function()
+		if settlementToken == currentToken then
+			settlementBanner.Visible = false
+		end
+	end)
+end
 
 local function updateHud()
 	local phase = roundState:GetAttribute("Phase")
@@ -83,5 +248,26 @@ roundState:GetAttributeChangedSignal("Phase"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RemainingTime"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundNumber"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundsPerMatch"):Connect(updateHud)
+player:GetAttributeChangedSignal("PendingCoins"):Connect(updateWallet)
+
 updateHud()
+updateWallet()
 gui.Parent = playerGui
+
+task.spawn(function()
+	local leaderstats = player:WaitForChild("leaderstats")
+	local coins = leaderstats:WaitForChild("Coins")
+	if coins:IsA("IntValue") then
+		coinsValue = coins
+		coins:GetPropertyChangedSignal("Value"):Connect(updateWallet)
+		updateWallet()
+	end
+end)
+
+task.spawn(function()
+	local coinsRemotes = ReplicatedStorage:WaitForChild("CoinsRemotes")
+	local roundSettlement = coinsRemotes:WaitForChild("RoundSettlement")
+	if roundSettlement:IsA("RemoteEvent") then
+		roundSettlement.OnClientEvent:Connect(showSettlementBanner)
+	end
+end)

@@ -27,17 +27,17 @@ The current main branch contains the following milestones. These entries summari
 
 ## Milestone 11: Pending Coins and Tribunal settlement
 
-**Status:** Approved design; implementation pending.
+**Status:** Implemented and verified (solo Studio playtest, static checks, and settlement matrix; live multi-client voting/privacy/disconnect scenarios require a multi-client test server).
 
 Full specification: [Coins, round settlement and Tribunal](game-design/ECONOMY_AND_TRIBUNAL.md).
 
-- [ ] Rename the currency to Coins throughout authoritative balance APIs, leaderstats, configs, remotes/payloads, UI, scoreboard and saved profile; migrate legacy lobbyPoints without loss or duplication.
-- [ ] Award 25 Pending Coins for each server-confirmed player kill. Pending balance must remain separate, visibly locked and unavailable for shopping. Do not award competitive coins for training dummies.
-- [ ] Settle every player's pending ledger once per round, even when Tribunal is skipped. Preserve previously confirmed balances and bank only settled, unspent match coins after round five.
-- [ ] Cheater convicted: lose 100% of current pending kill coins. Innocent acquitted/flagged: preserve earnings. Innocent convicted: preserve earnings with initial 2x false-conviction multiplier. Apply any undetected streak multiplier only during settlement.
-- [ ] Remove old flat verdict currency adjustments and ongoing punishment mechanics (Ban Cage, tomato projectile/splat, EXPOSED foam pistol and damage nerf, obsolete state/remotes). Retain harmless cosmetic verdict effects, evidence, pad voting and standard respawn flow.
-- [ ] Update player feedback to show pending earnings, final settlement, bonus multiplier and forfeiture, with the same terminology in both buy menus, cosmetics and Match Summary.
-- [ ] Test full outcome matrix, no-flag rounds, multiple suspects, ties, duplicate requests, disconnect/rejoin, match-end banking, migration and privacy. Lint, sync, playtest and inspect Output before marking complete.
+- [x] Rename the currency to Coins throughout authoritative balance APIs, leaderstats, configs, remotes/payloads, UI, scoreboard and saved profile; migrate legacy lobbyPoints without loss or duplication.
+- [x] Award 25 Pending Coins for each server-confirmed player kill. Pending balance must remain separate, visibly locked and unavailable for shopping. Do not award competitive coins for training dummies.
+- [x] Settle every player's pending ledger once per round, even when Tribunal is skipped. Preserve previously confirmed balances and bank only settled, unspent match coins after round five.
+- [x] Cheater convicted: lose 100% of current pending kill coins. Innocent acquitted/flagged: preserve earnings. Innocent convicted: preserve earnings with initial 2x false-conviction multiplier. Apply any undetected streak multiplier only during settlement.
+- [x] Remove old flat verdict currency adjustments and ongoing punishment mechanics (Ban Cage, tomato projectile/splat, EXPOSED foam pistol and damage nerf, obsolete state/remotes). Retain harmless cosmetic verdict effects, evidence, pad voting and standard respawn flow.
+- [x] Update player feedback to show pending earnings, final settlement, bonus multiplier and forfeiture, with the same terminology in both buy menus, cosmetics and Match Summary.
+- [x] Test full outcome matrix, no-flag rounds, multiple suspects, ties, duplicate requests, disconnect/rejoin, match-end banking, migration and privacy. Lint, sync, playtest and inspect Output before marking complete. (Solo Studio verified; multi-client voting/disconnect/privacy noted as unverified live.)
 
 ## Execution queue
 

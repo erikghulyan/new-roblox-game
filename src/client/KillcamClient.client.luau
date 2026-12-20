@@ -1,7 +1,6 @@
 --!strict
 
 local Debris = game:GetService("Debris")
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -46,8 +45,6 @@ local tribunalRemotes = ReplicatedStorage:WaitForChild("TribunalRemotes")
 local flagSuspectRemote = tribunalRemotes:WaitForChild("FlagSuspect") :: RemoteFunction
 local playKillcamRemote = tribunalRemotes:WaitForChild("PlayKillcam") :: RemoteEvent
 local tribunalEventRemote = tribunalRemotes:WaitForChild("TribunalEvent") :: RemoteEvent
-local tomatoProjectileRemote = tribunalRemotes:WaitForChild("TomatoProjectile") :: RemoteEvent
-local tomatoSplatRemote = tribunalRemotes:WaitForChild("TomatoSplat") :: RemoteEvent
 
 local killcamActive = false
 local flagMenuOpen = false
@@ -62,10 +59,6 @@ local currentTribunalStage: string = ""
 local currentAccusedUserId: number? = nil
 local currentAccusedName = ""
 local banFlashToken = 0
-local tomatoSplatToken = 0
-local activeTomatoBlur: BlurEffect? = nil
-local activeTomatoBlurTween: Tween? = nil
-local activeTomatoOverlayTween: Tween? = nil
 local activeXRayHighlights: { [Instance]: Highlight } = {}
 local xrayEnabled = false
 local manualSlowMoOverride: boolean? = nil
@@ -97,16 +90,6 @@ banFlashStroke.Thickness = 18
 banFlashStroke.Transparency = 1
 banFlashStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 banFlashStroke.Parent = banFlashFrame
-
-local tomatoSplatOverlay = Instance.new("Frame")
-tomatoSplatOverlay.Name = "TomatoSplatOverlay"
-tomatoSplatOverlay.Size = UDim2.fromScale(1, 1)
-tomatoSplatOverlay.BackgroundColor3 = Color3.fromRGB(200, 32, 24)
-tomatoSplatOverlay.BackgroundTransparency = 1
-tomatoSplatOverlay.BorderSizePixel = 0
-tomatoSplatOverlay.ZIndex = 0
-tomatoSplatOverlay.Visible = false
-tomatoSplatOverlay.Parent = gui
 
 local function makeCorner(parent: GuiObject, radius: number)
 	UITheme.ApplyCorner(parent, radius)
@@ -1060,30 +1043,6 @@ local function toggleXRayOverride()
 	refreshReplayControlsUI()
 end
 
-local function spawnTomatoSplatBurst(impactPos: Vector3)
-	for i = 1, 4 do
-		local angle = (i / 4) * math.pi * 2 + fxRng:NextNumber(-0.35, 0.35)
-		local radialDist = fxRng:NextNumber(1.1, 2.3)
-		local heightOffset = fxRng:NextNumber(0.5, 1.5)
-		local droplet = createFxPart(
-			"TomatoSplatDroplet",
-			Enum.PartType.Ball,
-			Vector3.new(0.34, 0.34, 0.34),
-			CFrame.new(impactPos),
-			Color3.fromRGB(230, 42, 36),
-			Enum.Material.Neon,
-			0.05,
-			0.55
-		)
-		local endPos = impactPos + Vector3.new(math.cos(angle) * radialDist, heightOffset, math.sin(angle) * radialDist)
-		TweenService:Create(
-			droplet,
-			TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Position = endPos, Size = Vector3.new(0.12, 0.12, 0.12), Transparency = 1 }
-		):Play()
-	end
-end
-
 local function playTribunalReplayLoop(clip: SerializedClip, totalDuration: number, generation: number)
 	local frames = clip.frames
 	if #frames == 0 then
@@ -1404,123 +1363,6 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 			end
 		end
 	end
-end)
-
-tomatoProjectileRemote.OnClientEvent:Connect(
-	function(origin: unknown, velocity: unknown, impactPos: unknown, flightTime: unknown)
-		if
-			typeof(origin) ~= "Vector3"
-			or typeof(velocity) ~= "Vector3"
-			or typeof(impactPos) ~= "Vector3"
-			or typeof(flightTime) ~= "number"
-		then
-			return
-		end
-		if not safeVector3Finite(origin) or not safeVector3Finite(velocity) or not safeVector3Finite(impactPos) then
-			return
-		end
-		if flightTime <= 0 or flightTime ~= flightTime or math.abs(flightTime) == math.huge then
-			return
-		end
-
-		local clampedFlightTime = math.min(flightTime, Config.TomatoMaxFlightTime + 0.5)
-		local tomato = Instance.new("Part")
-		tomato.Name = "TomatoProjectileVisual"
-		tomato.Shape = Enum.PartType.Ball
-		tomato.Size = Vector3.new(0.85, 0.85, 0.85)
-		tomato.Color = Color3.fromRGB(235, 45, 40)
-		tomato.Material = Enum.Material.Neon
-		tomato.Anchored = true
-		tomato.CanCollide = false
-		tomato.CanTouch = false
-		tomato.CanQuery = false
-		tomato.CastShadow = false
-		tomato.Position = origin
-		tomato.Parent = Workspace
-
-		task.spawn(function()
-			local startClock = os.clock()
-			while tomato.Parent ~= nil do
-				local t = os.clock() - startClock
-				if t >= clampedFlightTime then
-					break
-				end
-				tomato.Position = origin + velocity * t - 0.5 * Vector3.yAxis * Config.TomatoGravity * t * t
-				RunService.RenderStepped:Wait()
-			end
-			if tomato.Parent ~= nil then
-				tomato:Destroy()
-			end
-			spawnTomatoSplatBurst(impactPos)
-		end)
-	end
-)
-
-tomatoSplatRemote.OnClientEvent:Connect(function()
-	tomatoSplatToken += 1
-	local token = tomatoSplatToken
-
-	if activeTomatoBlurTween then
-		activeTomatoBlurTween:Cancel()
-		activeTomatoBlurTween = nil
-	end
-	if activeTomatoOverlayTween then
-		activeTomatoOverlayTween:Cancel()
-		activeTomatoOverlayTween = nil
-	end
-
-	local blur: BlurEffect
-	if activeTomatoBlur and activeTomatoBlur.Parent == Lighting then
-		blur = activeTomatoBlur
-	else
-		local existing = Lighting:FindFirstChild("TomatoSplatBlur")
-		if existing and existing:IsA("BlurEffect") then
-			blur = existing
-		else
-			blur = Instance.new("BlurEffect")
-			blur.Name = "TomatoSplatBlur"
-			blur.Parent = Lighting
-		end
-		activeTomatoBlur = blur
-	end
-	blur.Size = 16
-
-	local blurDuration = Config.TomatoBlurDuration
-	local blurTween = TweenService:Create(
-		blur,
-		TweenInfo.new(blurDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Size = 0 }
-	)
-	activeTomatoBlurTween = blurTween
-	blurTween.Completed:Connect(function()
-		if tomatoSplatToken == token then
-			activeTomatoBlurTween = nil
-			if blur.Parent ~= nil then
-				blur:Destroy()
-			end
-			if activeTomatoBlur == blur then
-				activeTomatoBlur = nil
-			end
-		end
-	end)
-	blurTween:Play()
-
-	tomatoSplatOverlay.BackgroundTransparency = 0.52
-	tomatoSplatOverlay.Visible = true
-	local overlayTween = TweenService:Create(
-		tomatoSplatOverlay,
-		TweenInfo.new(blurDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ BackgroundTransparency = 1 }
-	)
-	activeTomatoOverlayTween = overlayTween
-	overlayTween.Completed:Connect(function()
-		if tomatoSplatToken == token then
-			activeTomatoOverlayTween = nil
-			tomatoSplatOverlay.Visible = false
-			tomatoSplatOverlay.BackgroundTransparency = 1
-		end
-	end)
-	overlayTween:Play()
 end)
 
 -- Lifecycle & Attribute Sync

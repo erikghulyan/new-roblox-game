@@ -21,7 +21,7 @@ export type LifetimeStats = {
 export type StatKey = "kills" | "deaths" | "correctBans" | "undetectedStreaks" | "falseBansSurvived" | "timesBanned"
 
 export type PlayerProfile = {
-	lobbyPoints: number,
+	lobbyCoins: number,
 	unlockedCosmetics: { [string]: { [string]: boolean } },
 	equippedCosmetics: { [string]: string },
 	stats: LifetimeStats,
@@ -59,7 +59,7 @@ local function clampInt(value: unknown, fallback: number): number
 	if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
 		return fallback
 	end
-	return math.clamp(math.floor(value), 0, Config.MaxPoints)
+	return math.clamp(math.floor(value), 0, Config.MaxCoins)
 end
 
 local function defaultOwnedCosmetics(): { [string]: { [string]: boolean } }
@@ -100,7 +100,7 @@ end
 
 local function createDefaultProfile(): PlayerProfile
 	return {
-		lobbyPoints = Config.StartingLobbyPoints,
+		lobbyCoins = Config.StartingLobbyCoins,
 		unlockedCosmetics = defaultOwnedCosmetics(),
 		equippedCosmetics = defaultEquippedCosmetics(),
 		stats = defaultStats(),
@@ -113,7 +113,7 @@ local function cloneProfile(profile: PlayerProfile): PlayerProfile
 		ownedCopy[category] = table.clone(items)
 	end
 	return {
-		lobbyPoints = profile.lobbyPoints,
+		lobbyCoins = profile.lobbyCoins,
 		unlockedCosmetics = ownedCopy,
 		equippedCosmetics = table.clone(profile.equippedCosmetics),
 		stats = table.clone(profile.stats),
@@ -126,7 +126,13 @@ local function sanitizeProfile(raw: unknown): PlayerProfile
 		return profile
 	end
 	local tbl = raw :: { [string]: unknown }
-	profile.lobbyPoints = clampInt(tbl.lobbyPoints, Config.StartingLobbyPoints)
+	if tbl.lobbyCoins ~= nil then
+		profile.lobbyCoins = clampInt(tbl.lobbyCoins, Config.StartingLobbyCoins)
+	elseif tbl.lobbyPoints ~= nil then
+		profile.lobbyCoins = clampInt(tbl.lobbyPoints, Config.StartingLobbyCoins)
+	else
+		profile.lobbyCoins = Config.StartingLobbyCoins
+	end
 
 	if typeof(tbl.unlockedCosmetics) == "table" then
 		local rawOwned = tbl.unlockedCosmetics :: { [unknown]: unknown }
@@ -174,22 +180,22 @@ local function sanitizeProfile(raw: unknown): PlayerProfile
 	return profile
 end
 
-local function syncLobbyPointsAttribute(player: Player, profile: PlayerProfile)
+local function syncLobbyCoinsAttribute(player: Player, profile: PlayerProfile)
 	if player.Parent == Players then
-		player:SetAttribute("LobbyPoints", profile.lobbyPoints)
+		player:SetAttribute("LobbyCoins", profile.lobbyCoins)
 	end
 end
 
 local function loadProfile(player: Player): PlayerProfile
 	local userId = player.UserId
 	if profiles[userId] then
-		syncLobbyPointsAttribute(player, profiles[userId])
+		syncLobbyCoinsAttribute(player, profiles[userId])
 		return profiles[userId]
 	end
 	while loadingProfiles[userId] do
 		task.wait(0.05)
 		if profiles[userId] then
-			syncLobbyPointsAttribute(player, profiles[userId])
+			syncLobbyCoinsAttribute(player, profiles[userId])
 			return profiles[userId]
 		end
 	end
@@ -216,7 +222,7 @@ local function loadProfile(player: Player): PlayerProfile
 	profiles[userId] = profile
 	dirty[userId] = false
 	loadingProfiles[userId] = nil
-	syncLobbyPointsAttribute(player, profile)
+	syncLobbyCoinsAttribute(player, profile)
 	return profile
 end
 
@@ -224,14 +230,14 @@ function DataManager.GetProfile(player: Player): PlayerProfile
 	return loadProfile(player)
 end
 
-function DataManager.GetLobbyPoints(player: Player): number
+function DataManager.GetLobbyCoins(player: Player): number
 	if typeof(player) ~= "Instance" or not player:IsA("Player") then
 		return 0
 	end
-	return loadProfile(player).lobbyPoints
+	return loadProfile(player).lobbyCoins
 end
 
-function DataManager.AddLobbyPoints(player: Player, amount: number): boolean
+function DataManager.AddLobbyCoins(player: Player, amount: number): boolean
 	if typeof(player) ~= "Instance" or not player:IsA("Player") or player.Parent ~= Players then
 		return false
 	end
@@ -239,17 +245,17 @@ function DataManager.AddLobbyPoints(player: Player, amount: number): boolean
 		return false
 	end
 	local profile = loadProfile(player)
-	if amount > Config.MaxPoints - profile.lobbyPoints then
-		profile.lobbyPoints = Config.MaxPoints
+	if amount > Config.MaxCoins - profile.lobbyCoins then
+		profile.lobbyCoins = Config.MaxCoins
 	else
-		profile.lobbyPoints += amount
+		profile.lobbyCoins += amount
 	end
 	dirty[player.UserId] = true
-	syncLobbyPointsAttribute(player, profile)
+	syncLobbyCoinsAttribute(player, profile)
 	return true
 end
 
-function DataManager.DeductLobbyPoints(player: Player, amount: number): boolean
+function DataManager.DeductLobbyCoins(player: Player, amount: number): boolean
 	if typeof(player) ~= "Instance" or not player:IsA("Player") or player.Parent ~= Players then
 		return false
 	end
@@ -257,12 +263,12 @@ function DataManager.DeductLobbyPoints(player: Player, amount: number): boolean
 		return false
 	end
 	local profile = loadProfile(player)
-	if amount > profile.lobbyPoints then
+	if amount > profile.lobbyCoins then
 		return false
 	end
-	profile.lobbyPoints -= amount
+	profile.lobbyCoins -= amount
 	dirty[player.UserId] = true
-	syncLobbyPointsAttribute(player, profile)
+	syncLobbyCoinsAttribute(player, profile)
 	return true
 end
 
@@ -276,17 +282,17 @@ function DataManager.IncrementStat(player: Player, statKey: StatKey, delta: numb
 	end
 	local profile = loadProfile(player)
 	if statKey == "kills" then
-		profile.stats.kills = math.min(Config.MaxPoints, profile.stats.kills + step)
+		profile.stats.kills = math.min(Config.MaxCoins, profile.stats.kills + step)
 	elseif statKey == "deaths" then
-		profile.stats.deaths = math.min(Config.MaxPoints, profile.stats.deaths + step)
+		profile.stats.deaths = math.min(Config.MaxCoins, profile.stats.deaths + step)
 	elseif statKey == "correctBans" then
-		profile.stats.correctBans = math.min(Config.MaxPoints, profile.stats.correctBans + step)
+		profile.stats.correctBans = math.min(Config.MaxCoins, profile.stats.correctBans + step)
 	elseif statKey == "undetectedStreaks" then
-		profile.stats.undetectedStreaks = math.min(Config.MaxPoints, profile.stats.undetectedStreaks + step)
+		profile.stats.undetectedStreaks = math.min(Config.MaxCoins, profile.stats.undetectedStreaks + step)
 	elseif statKey == "falseBansSurvived" then
-		profile.stats.falseBansSurvived = math.min(Config.MaxPoints, profile.stats.falseBansSurvived + step)
+		profile.stats.falseBansSurvived = math.min(Config.MaxCoins, profile.stats.falseBansSurvived + step)
 	elseif statKey == "timesBanned" then
-		profile.stats.timesBanned = math.min(Config.MaxPoints, profile.stats.timesBanned + step)
+		profile.stats.timesBanned = math.min(Config.MaxCoins, profile.stats.timesBanned + step)
 	else
 		return
 	end

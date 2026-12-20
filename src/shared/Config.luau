@@ -4,7 +4,18 @@ export type Phase = "Intermission" | "Prep" | "Firefight" | "Tribunal" | "MatchS
 export type TribunalStage = "Replay" | "Voting" | "Verdict"
 export type TribunalOutcome = "EXPOSED" | "SKILL ISSUE" | "UNDETECTED" | "LEGIT"
 export type PadVote = "BAN" | "LEGIT" | "NONE"
-export type BanPunishment = "banCage" | "exposedNerf"
+export type SettlementReason = "LEGIT" | "ACQUITTED" | "FALSE_CONVICTION" | "UNDETECTED" | "EXPOSED"
+
+export type RoundSettlementPayload = {
+	roundKey: string,
+	pendingBase: number,
+	multiplier: number,
+	settledAmount: number,
+	forfeited: boolean,
+	reason: SettlementReason,
+	matchCoins: number,
+	wasAccused: boolean,
+}
 
 export type SerializedFrame = {
 	dt: number,
@@ -40,9 +51,11 @@ return table.freeze({
 	PhaseOrder = table.freeze(phaseOrder),
 	PhaseDurations = table.freeze(phaseDurations),
 	RoundsPerMatch = 5,
-	StartingPoints = 100,
-	StartingLobbyPoints = 0,
-	MaxPoints = 2 ^ 53 - 1,
+	StartingMatchCoins = 100,
+	StartingLobbyCoins = 0,
+	MaxCoins = 2 ^ 53 - 1,
+	KillPendingCoins = 25,
+	FalseConvictionMultiplier = 2.0,
 	MatchPodiumOrigin = Vector3.new(0, 200, 1720),
 	RespawnDelay = 3,
 	NonCombatRespawnDelay = 1,
@@ -53,21 +66,4 @@ return table.freeze({
 	TribunalVoteDuration = 15,
 	TribunalVerdictDuration = 4,
 	CourtroomOrigin = Vector3.new(0, 200, 1600),
-	BanCageOrigin = Vector3.new(0, 34, 0),
-	TribunalExposedPenalty = 50,
-	TribunalCriedWolfPenalty = 150,
-	TribunalFlagBonus = 50,
-	TribunalCorrectVoteReward = 100,
-	TribunalLegitVoteReward = 50,
-	TribunalFalseBanReward = 100,
-	TribunalUndetectedReward = 150,
-	UndetectedStreakBaseBonus = 100,
-	TomatoCooldown = 0.6,
-	TomatoSpeed = 85,
-	TomatoGravity = 70,
-	TomatoMaxFlightTime = 2.5,
-	TomatoSplashRadius = 7,
-	TomatoBlurDuration = 0.5,
-	FoamPistolBodyDamage = 5,
-	FoamPistolHeadDamage = 10,
 })

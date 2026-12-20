@@ -6,9 +6,9 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local CheatManager = require(script.Parent.CheatManager)
+local CoinsManager = require(script.Parent.CoinsManager)
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
-local PointsManager = require(script.Parent.PointsManager)
 local TribunalManager = require(script.Parent.TribunalManager)
 type Phase = Config.Phase
 
@@ -213,6 +213,7 @@ function RoundManager.Start()
 			state:SetAttribute("MatchNumber", matchNumber)
 			for roundNumber = 1, Config.RoundsPerMatch do
 				state:SetAttribute("RoundNumber", roundNumber)
+				CoinsManager.BeginRoundLedger(matchNumber, roundNumber)
 				for _, phase in Config.PhaseOrder do
 					if phase == "Tribunal" then
 						if TribunalManager.ShouldRunTribunal() then
@@ -220,10 +221,14 @@ function RoundManager.Start()
 							TribunalManager.RunTribunal(state)
 						else
 							print("[RoundManager] Tribunal skipped (0 suspects flagged)")
-							CheatManager.OnRoundResolved(nil, nil)
 						end
+						-- Idempotent safety net: guarantees every round settles once even if skipped or accused left.
+						CoinsManager.SettleRound(nil, nil, CheatManager.ResolvePlayerRoundOutcome)
 					else
 						runPhase(state, phase)
+						if phase == "Firefight" then
+							CoinsManager.FreezeRoundLedger()
+						end
 					end
 				end
 			end
@@ -231,11 +236,11 @@ function RoundManager.Start()
 			local connectedPlayers = Players:GetPlayers()
 			local bankedByUserId: { [string]: number } = {}
 			for _, player in connectedPlayers do
-				local cash = PointsManager.GetPoints(player)
-				if cash > 0 then
-					DataManager.AddLobbyPoints(player, cash)
+				local coins = CoinsManager.GetMatchCoins(player)
+				if coins > 0 then
+					DataManager.AddLobbyCoins(player, coins)
 				end
-				bankedByUserId[tostring(player.UserId)] = cash
+				bankedByUserId[tostring(player.UserId)] = coins
 				DataManager.SavePlayer(player)
 			end
 
@@ -274,7 +279,7 @@ function RoundManager.Start()
 			runPhase(state, "MatchSummary")
 
 			MatchStats.ResetMatch()
-			PointsManager.ResetAllMatchCash()
+			CoinsManager.ResetAllMatchCoins()
 			CheatManager.ResetAllStreaks()
 			matchNumber += 1
 		end

@@ -21,8 +21,8 @@ local equipCosmetic = cosmeticRemotes:WaitForChild("EquipCosmetic") :: RemoteFun
 local getCosmetics = cosmeticRemotes:WaitForChild("GetCosmetics") :: RemoteFunction
 local cosmeticsChanged = cosmeticRemotes:WaitForChild("CosmeticsChanged") :: RemoteEvent
 
-local function getLobbyPoints(): number
-	local value = player:GetAttribute("LobbyPoints")
+local function getLobbyCoins(): number
+	local value = player:GetAttribute("LobbyCoins")
 	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
 		return math.max(0, math.floor(value))
 	end
@@ -125,9 +125,9 @@ local titleLabel = makeLabel(panel, "Title", "COSMETIC SHOP", Fonts.Heading, 20,
 titleLabel.Position = UDim2.fromOffset(14, 10)
 titleLabel.Size = UDim2.new(1, -60, 0, 24)
 
-local pointsLabel = makeLabel(panel, "Points", "LOBBY POINTS: 0 PTS", Fonts.Heading, 15, Colors.AccentGreen)
-pointsLabel.Position = UDim2.fromOffset(14, 34)
-pointsLabel.Size = UDim2.new(1, -60, 0, 20)
+local coinsLabel = makeLabel(panel, "Coins", "LOBBY COINS: 0", Fonts.Heading, 15, Colors.AccentGreen)
+coinsLabel.Position = UDim2.fromOffset(14, 34)
+coinsLabel.Size = UDim2.new(1, -60, 0, 20)
 
 local closeButton = Instance.new("TextButton")
 closeButton.Name = "Close"
@@ -155,7 +155,7 @@ tabBar.Parent = panel
 local statusLabel = makeLabel(
 	panel,
 	"Status",
-	"> Spend points on Ban Hammers, Ban Effects, and Executor Themes.",
+	"> Spend Lobby Coins on Ban Hammers, Ban Effects, and Executor Themes.",
 	Fonts.Body,
 	13,
 	Colors.TextMuted
@@ -193,11 +193,11 @@ local function formatPrice(cost: number): string
 	if cost <= 0 then
 		return "FREE"
 	end
-	return string.format("%d PTS", cost)
+	return string.format("%d COINS", cost)
 end
 
 local function updateUI()
-	pointsLabel.Text = string.format("LOBBY POINTS: %d PTS", getLobbyPoints())
+	coinsLabel.Text = string.format("LOBBY COINS: %d", getLobbyCoins())
 
 	for _, category in CosmeticsConfig.CategoryOrder do
 		local tab = tabWidgets[category]
@@ -229,7 +229,7 @@ local function updateUI()
 
 		local isEquipped = categoryEquipped == entry.id
 		local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true) or entry.cost <= 0
-		local canAfford = getLobbyPoints() >= entry.cost
+		local canAfford = getLobbyCoins() >= entry.cost
 
 		if isEquipped then
 			row.stroke.Color = Colors.AccentGreen
@@ -250,7 +250,7 @@ local function updateUI()
 		elseif canAfford then
 			row.stroke.Color = Colors.Border
 			row.priceLabel.TextColor3 = Colors.AccentGold
-			row.actionButton.Text = string.format("BUY %d PTS", entry.cost)
+			row.actionButton.Text = string.format("BUY %d", entry.cost)
 			row.actionButton.TextColor3 = Colors.AccentGold
 			row.actionButton.BackgroundColor3 = Colors.ButtonDefault
 			row.actionStroke.Color = Colors.AccentGold
@@ -258,7 +258,7 @@ local function updateUI()
 		else
 			row.stroke.Color = Colors.Border
 			row.priceLabel.TextColor3 = Colors.TextMuted
-			row.actionButton.Text = string.format("BUY %d PTS", entry.cost)
+			row.actionButton.Text = string.format("BUY %d", entry.cost)
 			row.actionButton.TextColor3 = Colors.TextMuted
 			row.actionButton.BackgroundColor3 = Colors.ButtonDisabled
 			row.actionStroke.Color = Colors.Border
@@ -549,7 +549,7 @@ local function updatePhase()
 	toggleButton.Visible = inIntermission
 	toggleContext.Enabled = inIntermission
 	if inIntermission then
-		setStatus("> Spend points on Ban Hammers, Ban Effects, and Executor Themes.", Colors.TextMuted)
+		setStatus("> Spend Lobby Coins on Ban Hammers, Ban Effects, and Executor Themes.", Colors.TextMuted)
 	else
 		panel.Visible = false
 		openContext.Enabled = false
@@ -557,7 +557,7 @@ local function updatePhase()
 end
 
 cosmeticsChanged.OnClientEvent:Connect(applySnapshot)
-player:GetAttributeChangedSignal("LobbyPoints"):Connect(updateUI)
+player:GetAttributeChangedSignal("LobbyCoins"):Connect(updateUI)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 
 updateUI()

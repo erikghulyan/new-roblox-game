@@ -23,7 +23,7 @@ type StandingEntry = {
 	kills: number,
 	deaths: number,
 	timesBanned: number,
-	cash: number,
+	coins: number,
 }
 
 type AwardCardWidgets = {
@@ -33,6 +33,13 @@ type AwardCardWidgets = {
 	statLabel: TextLabel,
 	accent: Color3,
 }
+
+local function formatCoins(amount: number): string
+	local rounded = math.max(0, math.floor(amount))
+	local raw = tostring(rounded)
+	local reversed = string.reverse(raw):gsub("(%d%d%d)", "%1,"):gsub(",$", "")
+	return string.reverse(reversed)
+end
 
 local Colors = UITheme.Colors
 local Fonts = UITheme.Fonts
@@ -90,7 +97,7 @@ titleLabel.Size = UDim2.new(1, -32, 0, 26)
 local earningsLabel = makeLabel(
 	panel,
 	"Earnings",
-	"EARNINGS BANKED: +0 LOBBY PTS",
+	"BANKED TO LOBBY: +0 LOBBY COINS",
 	Fonts.Heading,
 	13,
 	Colors.AccentGreen,
@@ -178,7 +185,7 @@ local columns: { ColumnDef } = {
 	{ name = "KILLS", xScale = 0.49, wScale = 0.12, align = Enum.TextXAlignment.Center },
 	{ name = "DEATHS", xScale = 0.62, wScale = 0.12, align = Enum.TextXAlignment.Center },
 	{ name = "BANS", xScale = 0.75, wScale = 0.10, align = Enum.TextXAlignment.Center },
-	{ name = "CASH", xScale = 0.86, wScale = 0.12, align = Enum.TextXAlignment.Right },
+	{ name = "COINS", xScale = 0.86, wScale = 0.12, align = Enum.TextXAlignment.Right },
 }
 
 for _, col in columns do
@@ -246,7 +253,7 @@ local function parseStandings(raw: unknown): { StandingEntry }
 			timesBanned = if isFiniteNumber(row.timesBanned)
 				then math.max(0, math.floor(row.timesBanned :: number))
 				else 0,
-			cash = if isFiniteNumber(row.cash) then math.max(0, math.floor(row.cash :: number)) else 0,
+			coins = if isFiniteNumber(row.coins) then math.max(0, math.floor(row.coins :: number)) else 0,
 		})
 	end
 	return parsed
@@ -301,7 +308,7 @@ local function populateStandings(standings: { StandingEntry })
 			tostring(entry.kills),
 			tostring(entry.deaths),
 			tostring(entry.timesBanned),
-			string.format("$%d", entry.cash),
+			formatCoins(entry.coins),
 		}
 
 		for colIndex, col in columns do
@@ -352,7 +359,7 @@ local function applyPayload(payload: unknown)
 	end
 
 	titleLabel.Text = string.format("MATCH %d COMPLETE", matchNumber)
-	earningsLabel.Text = string.format("EARNINGS BANKED: +%d LOBBY PTS", banked)
+	earningsLabel.Text = string.format("BANKED TO LOBBY: +%d LOBBY COINS", banked)
 
 	applyAwardCard(topFraggerCard, parseAward(raw.topFragger), "KILL", "KILLS")
 	applyAwardCard(gaslighterCard, parseAward(raw.masterGaslighter), "ROUND", "ROUNDS")
