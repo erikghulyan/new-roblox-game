@@ -917,6 +917,8 @@ function TribunalManager.RunTribunal(roundState: Folder)
 		end
 	end
 
+	CheatManager.OnRoundResolved(accusedUserId, outcome)
+
 	if votedBan and accusedPlayer.Parent == Players and accusedPlayer.Character then
 		local character = accusedPlayer.Character
 		local highlight = Instance.new("Highlight")

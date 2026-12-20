@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
+local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local CheatManager = require(script.Parent.CheatManager)
 local PointsManager = require(script.Parent.PointsManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
@@ -106,11 +107,12 @@ local function redirectedHit(
 	direction: Vector3,
 	targets: { Model },
 	params: RaycastParams,
-	maxRange: number
+	maxRange: number,
+	fovDegrees: number
 ): RaycastResult?
 	local nearest = maxRange
 	local selected: RaycastResult? = nil
-	local cone = math.cos(math.rad(Config.SilentAimFovDegrees))
+	local cone = math.cos(math.rad(fovDegrees))
 	for _, target in targets do
 		local part = target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")
 		if part and part:IsA("BasePart") then
@@ -126,6 +128,72 @@ local function redirectedHit(
 		end
 	end
 	return selected
+end
+
+local HITBOX_CHECK_PARTS: { { name: string, isHead: boolean } } = {
+	{ name = "Head", isHead = true },
+	{ name = "UpperTorso", isHead = false },
+	{ name = "Torso", isHead = false },
+	{ name = "HumanoidRootPart", isHead = false },
+}
+
+local function expandedHitboxCheck(
+	origin: Vector3,
+	direction: Vector3,
+	targets: { Model },
+	params: RaycastParams,
+	maxRange: number,
+	headExpand: number,
+	torsoExpand: number
+): (Model?, boolean, Vector3?)
+	local bestTarget: Model? = nil
+	local bestHeadshot = false
+	local bestHitPos: Vector3? = nil
+	local bestT = math.huge
+
+	for _, target in targets do
+		for _, spec in HITBOX_CHECK_PARTS do
+			local part = target:FindFirstChild(spec.name)
+			if not part or not part:IsA("BasePart") then
+				continue
+			end
+
+			local offset = part.Position - origin
+			if offset.Magnitude <= 0 then
+				continue
+			end
+
+			local t = math.clamp(offset:Dot(direction), 0, maxRange)
+			local closestPoint = origin + direction * t
+			local dist = (part.Position - closestPoint).Magnitude
+			local expandRadius = if spec.isHead then headExpand else torsoExpand
+
+			if dist > (part.Size.Magnitude * 0.5) + expandRadius then
+				continue
+			end
+
+			local losResult = Workspace:Raycast(origin, offset, params)
+			if not losResult or not losResult.Instance:IsDescendantOf(target) then
+				continue
+			end
+
+			local isCloser = t < bestT
+			local isHeadTie = t == bestT and spec.isHead and not bestHeadshot
+			if isCloser or isHeadTie then
+				bestTarget = target
+				bestHeadshot = spec.isHead
+				bestHitPos = closestPoint
+				bestT = t
+			end
+
+			-- Prefer Head over torso parts on the same target if valid
+			if spec.isHead then
+				break
+			end
+		end
+	end
+
+	return bestTarget, bestHeadshot, bestHitPos
 end
 
 function WeaponServer.Start()
@@ -351,6 +419,40 @@ function WeaponServer.Start()
 		end)
 	end)
 
+	local function applyTargetHit(
+		shooter: Player,
+		weapon: WeaponSpec,
+		target: Model,
+		headshot: boolean,
+		hitPosition: Vector3
+	)
+		local humanoid = livingHumanoid(target)
+		if not humanoid then
+			return
+		end
+		local damage = if headshot then weapon.headDamage else weapon.bodyDamage
+		local before = humanoid.Health
+		humanoid:TakeDamage(damage)
+		if humanoid.Health < before then
+			local eliminated = humanoid.Health <= 0
+			hitmarker:FireClient(shooter, headshot, eliminated, damage, hitPosition)
+			if eliminated then
+				PointsManager.AddPoints(shooter, Config.EliminationPoints)
+				local victim = Players:GetPlayerFromCharacter(target)
+				local victimName = if victim then victim.Name else humanoid.DisplayName
+				killFeed:FireAllClients({
+					killerName = shooter.Name,
+					victimName = victimName,
+					weaponId = weapon.id,
+					headshot = headshot,
+				})
+				if victim then
+					TribunalManager.OnPlayerEliminated(shooter, victim)
+				end
+			end
+		end
+	end
+
 	fire.OnServerEvent:Connect(function(player: Player, reportedOrigin: unknown, reportedDirection: unknown)
 		local character, head = inCombat(player)
 		local state = states[player]
@@ -404,47 +506,58 @@ function WeaponServer.Start()
 		local params = rayParams(character)
 		local result: RaycastResult? = nil
 		if CheatManager.HasCheat(player, "silentAim") then
-			result = redirectedHit(origin, direction, targets, params, weapon.range)
+			local fov = CheatsConfig.SilentAimFovByIntensity[CheatManager.GetIntensity(player, "silentAim")]
+				or Config.SilentAimFovDegrees
+			result = redirectedHit(origin, direction, targets, params, weapon.range, fov)
 		end
 		if not result then
 			result = Workspace:Raycast(origin, spreadDirection * weapon.range, params)
 		end
-		local impact = if result then result.Position else origin + spreadDirection * weapon.range
+
+		local hitTarget: Model? = nil
+		local hitHeadshot = false
+		local hitPos: Vector3? = nil
+		if result then
+			for _, target in targets do
+				if result.Instance:IsDescendantOf(target) then
+					hitTarget = target
+					hitHeadshot = result.Instance.Name == "Head"
+					hitPos = result.Position
+					break
+				end
+			end
+		end
+
+		if (not hitTarget or not hitHeadshot) and CheatManager.HasCheat(player, "hitboxExpander") then
+			local expandSpec = CheatsConfig.HitboxExpandByIntensity[CheatManager.GetIntensity(player, "hitboxExpander")]
+			if expandSpec then
+				local expandedTarget, expandedHeadshot, expandedPos = expandedHitboxCheck(
+					origin,
+					spreadDirection,
+					targets,
+					params,
+					weapon.range,
+					expandSpec.head,
+					expandSpec.torso
+				)
+				if expandedTarget and expandedPos and (not hitTarget or expandedHeadshot) then
+					hitTarget = expandedTarget
+					hitHeadshot = expandedHeadshot
+					hitPos = expandedPos
+				end
+			end
+		end
+
+		local impact = if hitPos
+			then hitPos
+			elseif result then result.Position
+			else origin + spreadDirection * weapon.range
 		local muzzle = origin - Vector3.new(0, 0.65, 0) + direction * 0.4
 		effect:FireAllClients(muzzle, impact, weapon.id)
 		ReplayRecorder.RecordShot(player, direction, muzzle, impact)
 
-		if result then
-			for _, target in targets do
-				if result.Instance:IsDescendantOf(target) then
-					local humanoid = livingHumanoid(target)
-					if humanoid then
-						local headshot = result.Instance.Name == "Head"
-						local damage = if headshot then weapon.headDamage else weapon.bodyDamage
-						local before = humanoid.Health
-						humanoid:TakeDamage(damage)
-						if humanoid.Health < before then
-							local eliminated = humanoid.Health <= 0
-							hitmarker:FireClient(player, headshot, eliminated, damage, result.Position)
-							if eliminated then
-								PointsManager.AddPoints(player, Config.EliminationPoints)
-								local victim = Players:GetPlayerFromCharacter(target)
-								local victimName = if victim then victim.Name else humanoid.DisplayName
-								killFeed:FireAllClients({
-									killerName = player.Name,
-									victimName = victimName,
-									weaponId = weapon.id,
-									headshot = headshot,
-								})
-								if victim then
-									TribunalManager.OnPlayerEliminated(player, victim)
-								end
-							end
-						end
-					end
-					break
-				end
-			end
+		if hitTarget and hitPos then
+			applyTargetHit(player, weapon, hitTarget, hitHeadshot, hitPos)
 		end
 	end)
 

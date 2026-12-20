@@ -54,4 +54,5 @@ return table.freeze({
 	TribunalLegitVoteReward = 50,
 	TribunalFalseBanReward = 100,
 	TribunalUndetectedReward = 150,
+	UndetectedStreakBaseBonus = 100,
 })

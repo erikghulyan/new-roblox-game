@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local CheatManager = require(script.Parent.CheatManager)
 local TribunalManager = require(script.Parent.TribunalManager)
 type Phase = Config.Phase
 
@@ -48,6 +49,7 @@ function RoundManager.Start()
 						TribunalManager.RunTribunal(state)
 					else
 						print("[RoundManager] Tribunal skipped (0 suspects flagged)")
+						CheatManager.OnRoundResolved(nil, nil)
 					end
 				else
 					runPhase(state, phase)

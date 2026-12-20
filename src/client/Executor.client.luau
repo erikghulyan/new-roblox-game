@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
 type Snapshot = CheatsConfig.Snapshot
+type CheatIntensity = CheatsConfig.CheatIntensity
 type ExecutorTheme = CosmeticsConfig.ExecutorTheme
 
 type RowRefs = {
@@ -14,6 +15,8 @@ type RowRefs = {
 	title: TextLabel,
 	price: TextLabel,
 	description: TextLabel,
+	intensityBtn: TextButton,
+	intensityStroke: UIStroke,
 	inject: TextButton,
 	injectStroke: UIStroke,
 }
@@ -22,16 +25,28 @@ local player = Players.LocalPlayer
 local roundState = ReplicatedStorage:WaitForChild("RoundState")
 local remotes = ReplicatedStorage:WaitForChild("CheatRemotes")
 local purchase = remotes:WaitForChild("PurchaseCheat") :: RemoteFunction
+local setIntensity = remotes:WaitForChild("SetCheatIntensity") :: RemoteFunction
 local getActive = remotes:WaitForChild("GetActiveCheats") :: RemoteFunction
 local changed = remotes:WaitForChild("ActiveCheatsChanged") :: RemoteEvent
 local points = player:WaitForChild("leaderstats"):WaitForChild("Points") :: IntValue
 
 local currentTheme: ExecutorTheme = CosmeticsConfig.ExecutorThemesById[CosmeticsConfig.DefaultIds.executorTheme]
 local active: { [string]: boolean } = {}
+local intensities: { [string]: CheatIntensity } = {}
+local undetectedStreak = 0
+local streakMultiplier = 1.0
 local revision = -1
 local busy = false
 local highlights: { [Player]: Highlight } = {}
 local connections: { [Player]: { RBXScriptConnection } } = {}
+
+local function getIntensity(cheatId: string): CheatIntensity
+	local value = intensities[cheatId]
+	if value == "blatant" then
+		return "blatant"
+	end
+	return "closet"
+end
 
 local function clearHighlight(target: Player)
 	local highlight = highlights[target]
@@ -46,14 +61,16 @@ local function refreshHighlight(target: Player)
 	local character = target.Character
 	if target ~= player and target.Parent == Players and character then
 		if active.esp and roundState:GetAttribute("Phase") == "Firefight" then
+			local mode = getIntensity("esp")
+			local spec = CheatsConfig.EspByIntensity[mode] or CheatsConfig.EspByIntensity.closet
 			local highlight = Instance.new("Highlight")
 			highlight.Name = "LocalESP"
 			highlight.Adornee = character
 			highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 			highlight.FillColor = Color3.fromRGB(255, 43, 66)
 			highlight.OutlineColor = Color3.fromRGB(255, 95, 95)
-			highlight.FillTransparency = 0.55
-			highlight.OutlineTransparency = 0
+			highlight.FillTransparency = spec.fillTransparency
+			highlight.OutlineTransparency = spec.outlineTransparency
 			highlight.Parent = character
 			highlights[target] = highlight
 		end
@@ -150,13 +167,13 @@ local panel = Instance.new("Frame")
 panel.Name = "ExecutorPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.55)
-panel.Size = UDim2.new(0.94, 0, 0, 340)
+panel.Size = UDim2.new(0.94, 0, 0, 420)
 panel.BackgroundColor3 = currentTheme.panelColor
 panel.BorderSizePixel = 0
 panel.Visible = false
 panel.Parent = gui
 local constraint = Instance.new("UISizeConstraint")
-constraint.MaxSize = Vector2.new(480, 340)
+constraint.MaxSize = Vector2.new(520, 420)
 constraint.Parent = panel
 local panelStroke = Instance.new("UIStroke")
 panelStroke.Color = currentTheme.accentColor
@@ -175,6 +192,26 @@ local balance = label(panel, "Balance", "", 16, currentTheme.accentColor)
 balance.Position = UDim2.fromOffset(14, 39)
 balance.Size = UDim2.new(1, -28, 0, 22)
 
+local streakLabel = label(panel, "Streak", "STREAK: 0 ROUNDS (1.0x)", 13, currentTheme.mutedColor)
+streakLabel.Position = UDim2.fromOffset(14, 61)
+streakLabel.Size = UDim2.new(1, -28, 0, 20)
+
+local scriptList = Instance.new("ScrollingFrame")
+scriptList.Name = "ScriptList"
+scriptList.Position = UDim2.fromOffset(12, 88)
+scriptList.Size = UDim2.new(1, -24, 1, -134)
+scriptList.CanvasSize = UDim2.fromOffset(0, 0)
+scriptList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scriptList.ScrollBarThickness = 5
+scriptList.ScrollBarImageColor3 = currentTheme.accentColor
+scriptList.BackgroundTransparency = 1
+scriptList.BorderSizePixel = 0
+scriptList.Parent = panel
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 6)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = scriptList
+
 local status = label(panel, "Status", "> Awaiting injection...", 14, currentTheme.accentColor)
 status.Position = UDim2.new(0, 14, 1, -40)
 status.Size = UDim2.new(1, -28, 0, 30)
@@ -183,11 +220,39 @@ local rows: { [string]: RowRefs } = {}
 
 local function updateRows()
 	balance.Text = string.format("BALANCE: %d PTS", points.Value)
+	if undetectedStreak <= 0 then
+		streakLabel.Text = "STREAK: 0 ROUNDS (1.0x)"
+		streakLabel.TextColor3 = currentTheme.mutedColor
+	else
+		streakLabel.Text = string.format(
+			"STREAK: %d %s (%.1fx CASH)",
+			undetectedStreak,
+			if undetectedStreak == 1 then "ROUND" else "ROUNDS",
+			streakMultiplier
+		)
+		streakLabel.TextColor3 = currentTheme.accentColor
+	end
+
+	local phase = roundState:GetAttribute("Phase")
 	for _, cheat in CheatsConfig.Scripts do
 		local rowRefs = rows[cheat.id]
 		if rowRefs then
-			local inject = rowRefs.inject
+			local mode = getIntensity(cheat.id)
+			local isBlatant = mode == "blatant"
 			local owned = active[cheat.id] == true
+			local canToggle = phase == "Prep" or (phase == "Firefight" and owned)
+
+			rowRefs.description.Text = if isBlatant then cheat.blatantDescription else cheat.closetDescription
+
+			local intensityBtn = rowRefs.intensityBtn
+			local intensityStroke = rowRefs.intensityStroke
+			intensityBtn.Text = if isBlatant then "BLATANT" else "CLOSET"
+			intensityBtn.TextColor3 = if isBlatant then currentTheme.accentColor else currentTheme.mutedColor
+			intensityBtn.AutoButtonColor = canToggle and not busy
+			intensityStroke.Color = if isBlatant then currentTheme.accentColor else currentTheme.mutedColor
+			intensityStroke.Transparency = if isBlatant then 0 else 0.45
+
+			local inject = rowRefs.inject
 			inject.Text = if owned then "INJECTED" else "INJECT"
 			inject.TextColor3 = if owned or points.Value >= cheat.cost
 				then currentTheme.accentColor
@@ -208,6 +273,8 @@ local function applyTheme()
 	panelStroke.Color = theme.accentColor
 	heading.TextColor3 = theme.accentColor
 	balance.TextColor3 = theme.accentColor
+	streakLabel.TextColor3 = if undetectedStreak <= 0 then theme.mutedColor else theme.accentColor
+	scriptList.ScrollBarImageColor3 = theme.accentColor
 	status.TextColor3 = theme.accentColor
 
 	toggle.BackgroundColor3 = theme.buttonColor
@@ -223,6 +290,7 @@ local function applyTheme()
 		rowRefs.title.TextColor3 = theme.accentColor
 		rowRefs.price.TextColor3 = theme.accentColor
 		rowRefs.description.TextColor3 = theme.mutedColor
+		rowRefs.intensityBtn.BackgroundColor3 = theme.buttonColor
 		rowRefs.inject.BackgroundColor3 = theme.buttonColor
 		rowRefs.injectStroke.Color = theme.borderColor
 	end
@@ -231,11 +299,31 @@ local function applyTheme()
 end
 
 local function applySnapshot(snapshot: Snapshot)
-	if snapshot.revision < revision then
+	if typeof(snapshot) ~= "table" then
 		return
 	end
-	revision = snapshot.revision
-	active = snapshot.active
+	if typeof(snapshot.revision) == "number" then
+		if snapshot.revision < revision then
+			return
+		end
+		revision = snapshot.revision
+	end
+	if typeof(snapshot.active) == "table" then
+		active = snapshot.active
+	end
+	if typeof(snapshot.intensities) == "table" then
+		intensities = snapshot.intensities
+	end
+	if typeof(snapshot.undetectedStreak) == "number" then
+		undetectedStreak = math.max(0, math.floor(snapshot.undetectedStreak))
+	else
+		undetectedStreak = 0
+	end
+	if typeof(snapshot.streakMultiplier) == "number" then
+		streakMultiplier = snapshot.streakMultiplier
+	else
+		streakMultiplier = CheatsConfig.GetStreakMultiplier(undetectedStreak)
+	end
 	updateRows()
 	refreshESP()
 end
@@ -243,32 +331,67 @@ end
 for index, cheat in CheatsConfig.Scripts do
 	local rowFrame = Instance.new("Frame")
 	rowFrame.Name = cheat.id
-	rowFrame.Position = UDim2.fromOffset(12, 68 + (index - 1) * 76)
-	rowFrame.Size = UDim2.new(1, -24, 0, 69)
+	rowFrame.LayoutOrder = index
+	rowFrame.Size = UDim2.new(1, -8, 0, 72)
 	rowFrame.BackgroundColor3 = currentTheme.rowColor
 	rowFrame.BorderSizePixel = 0
-	rowFrame.Parent = panel
-	local title = label(rowFrame, "ScriptName", cheat.displayName, 16, currentTheme.accentColor)
+	rowFrame.Parent = scriptList
+	local title = label(rowFrame, "ScriptName", cheat.displayName, 15, currentTheme.accentColor)
 	title.Position = UDim2.fromOffset(9, 4)
-	title.Size = UDim2.new(1, -120, 0, 21)
-	local price = label(rowFrame, "Cost", string.format("%d PTS", cheat.cost), 14, currentTheme.accentColor)
-	price.Position = UDim2.fromOffset(9, 25)
-	price.Size = UDim2.new(1, -120, 0, 17)
-	local description = label(rowFrame, "Description", cheat.description, 12, currentTheme.mutedColor)
-	description.Position = UDim2.fromOffset(9, 43)
-	description.Size = UDim2.new(1, -115, 0, 22)
+	title.Size = UDim2.new(1, -196, 0, 20)
+	local price = label(rowFrame, "Cost", string.format("%d PTS", cheat.cost), 13, currentTheme.accentColor)
+	price.Position = UDim2.fromOffset(9, 24)
+	price.Size = UDim2.new(1, -196, 0, 16)
+	local description = label(rowFrame, "Description", cheat.closetDescription, 12, currentTheme.mutedColor)
+	description.Position = UDim2.fromOffset(9, 41)
+	description.Size = UDim2.new(1, -196, 0, 27)
 	description.TextWrapped = true
+
+	local intensityBtn, intensityStroke = button(rowFrame, "IntensityToggle", "CLOSET")
+	intensityBtn.TextSize = 13
+	intensityBtn.Position = UDim2.new(1, -180, 0.5, -17)
+	intensityBtn.Size = UDim2.fromOffset(78, 34)
+
 	local inject, injectStroke = button(rowFrame, "Inject", "INJECT")
-	inject.Position = UDim2.new(1, -101, 0.5, -17)
-	inject.Size = UDim2.fromOffset(92, 34)
+	inject.TextSize = 14
+	inject.Position = UDim2.new(1, -96, 0.5, -17)
+	inject.Size = UDim2.fromOffset(88, 34)
+
 	rows[cheat.id] = {
 		rowFrame = rowFrame,
 		title = title,
 		price = price,
 		description = description,
+		intensityBtn = intensityBtn,
+		intensityStroke = intensityStroke,
 		inject = inject,
 		injectStroke = injectStroke,
 	}
+
+	intensityBtn.Activated:Connect(function()
+		local phase = roundState:GetAttribute("Phase")
+		local canToggle = phase == "Prep" or (phase == "Firefight" and active[cheat.id] == true)
+		if busy or not canToggle then
+			return
+		end
+		local current = getIntensity(cheat.id)
+		local nextIntensity: CheatIntensity = if current == "blatant" then "closet" else "blatant"
+		busy = true
+		status.Text = string.format("> Switching %s to %s...", cheat.displayName, string.upper(nextIntensity))
+		updateRows()
+		local ok, accepted, message, result = pcall(function()
+			return setIntensity:InvokeServer(cheat.id, nextIntensity)
+		end)
+		busy = false
+		if ok then
+			applySnapshot(result)
+			status.Text = (if accepted then "> OK: " else "> ERR: ") .. tostring(message)
+		else
+			status.Text = "> ERR: Connection failed. Retry."
+		end
+		updateRows()
+	end)
+
 	inject.Activated:Connect(function()
 		if busy or active[cheat.id] or roundState:GetAttribute("Phase") ~= "Prep" then
 			return
@@ -282,7 +405,7 @@ for index, cheat in CheatsConfig.Scripts do
 		busy = false
 		if ok then
 			applySnapshot(result)
-			status.Text = (if accepted then "> OK: " else "> ERR: ") .. message
+			status.Text = (if accepted then "> OK: " else "> ERR: ") .. tostring(message)
 		else
 			status.Text = "> ERR: Connection failed. Retry."
 		end
@@ -313,6 +436,7 @@ local function updatePhase()
 	if phase == "Prep" then
 		status.Text = "> Awaiting injection..."
 	end
+	updateRows()
 	refreshESP()
 end
 
