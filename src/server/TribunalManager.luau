@@ -16,6 +16,7 @@ local ReplayRecorder = require(script.Parent.ReplayRecorder)
 
 type BanEffectStyle = CosmeticsConfig.BanEffectStyle
 type BanHammerStyle = CosmeticsConfig.BanHammerStyle
+type BanPunishment = Config.BanPunishment
 type PadVote = Config.PadVote
 type SerializedClip = Config.SerializedClip
 type TribunalOutcome = Config.TribunalOutcome
@@ -60,6 +61,8 @@ local started = false
 local roundStateRef: Folder? = nil
 local playKillcamRemote: RemoteEvent? = nil
 local tribunalEventRemote: RemoteEvent? = nil
+local tomatoProjectileRemote: RemoteEvent? = nil
+local tomatoSplatRemote: RemoteEvent? = nil
 
 local loadingCharacters: { [Player]: boolean } = {}
 local respawnTokens: { [Player]: number } = {}
@@ -72,6 +75,12 @@ local flagsBySuspect: { [number]: { [number]: boolean } } = {}
 local flagCounts: { [number]: number } = {}
 local lastFlaggedAt: { [number]: number } = {}
 local lastKillerByVictim: { [Player]: number } = {}
+local pendingPunishments: { [number]: BanPunishment } = {}
+local activePunishments: { [number]: BanPunishment } = {}
+local pendingBuiltDifferent: { [number]: boolean } = {}
+local activeBuiltDifferent: { [number]: boolean } = {}
+local lastTomatoAt: { [Player]: number } = {}
+local punishmentCounter = 0
 local currentAccusedUserId: number? = nil
 local verdictEffectToken = 0
 local activeBanHammer: Model? = nil
@@ -86,6 +95,22 @@ local function isFinitePositiveInteger(value: unknown): boolean
 		return false
 	end
 	return math.abs(value) < math.huge and value == value and value > 0 and value % 1 == 0
+end
+
+local function isFiniteNumber(n: number): boolean
+	return n == n and math.abs(n) < math.huge
+end
+
+local function isFiniteVector3(value: unknown): boolean
+	if typeof(value) ~= "Vector3" then
+		return false
+	end
+	return isFiniteNumber(value.X) and isFiniteNumber(value.Y) and isFiniteNumber(value.Z)
+end
+
+local function nextPunishment(): BanPunishment
+	punishmentCounter += 1
+	return if punishmentCounter % 2 == 1 then "banCage" else "exposedNerf"
 end
 
 local function createPart(
@@ -313,6 +338,258 @@ local function ensureCourtroom(): CourtroomRefs
 		banPad = banPad,
 		voterSpawnCenter = voterSpawnCenter,
 	}
+end
+
+local function ensureBanCage(): Model
+	local existing = Workspace:FindFirstChild("BanCage")
+	if existing and existing:IsA("Model") then
+		return existing
+	end
+	if existing then
+		existing:Destroy()
+	end
+
+	local origin = Config.BanCageOrigin
+	local model = Instance.new("Model")
+	model.Name = "BanCage"
+
+	local glassColor = Color3.fromRGB(220, 90, 95)
+	local frameColor = Color3.fromRGB(255, 45, 65)
+	local floorColor = Color3.fromRGB(48, 28, 34)
+
+	local function createGlassPart(name: string, size: Vector3, cframe: CFrame): Part
+		local part = createPart(model, name, size, cframe, glassColor, Enum.Material.Glass)
+		part.Transparency = 0.72
+		return part
+	end
+
+	local floor =
+		createPart(model, "Floor", Vector3.new(16, 1, 16), CFrame.new(origin), floorColor, Enum.Material.SmoothPlastic)
+	model.PrimaryPart = floor
+
+	createGlassPart("WallNorth", Vector3.new(16, 12, 0.5), CFrame.new(origin + Vector3.new(0, 6.5, -7.75)))
+	createGlassPart("WallSouth", Vector3.new(16, 12, 0.5), CFrame.new(origin + Vector3.new(0, 6.5, 7.75)))
+	createGlassPart("WallWest", Vector3.new(0.5, 12, 16), CFrame.new(origin + Vector3.new(-7.75, 6.5, 0)))
+	createGlassPart("WallEast", Vector3.new(0.5, 12, 16), CFrame.new(origin + Vector3.new(7.75, 6.5, 0)))
+	createGlassPart("RoofGlass", Vector3.new(16, 0.5, 16), CFrame.new(origin + Vector3.new(0, 12.75, 0)))
+
+	local cornerOffsets = {
+		Vector3.new(-8, 6.5, -8),
+		Vector3.new(8, 6.5, -8),
+		Vector3.new(-8, 6.5, 8),
+		Vector3.new(8, 6.5, 8),
+	}
+	for index, offset in cornerOffsets do
+		createPart(
+			model,
+			"CornerPillar" .. tostring(index),
+			Vector3.new(0.7, 13.4, 0.7),
+			CFrame.new(origin + offset),
+			frameColor,
+			Enum.Material.Neon
+		)
+	end
+
+	createPart(
+		model,
+		"TopTrimNorth",
+		Vector3.new(16.7, 0.55, 0.55),
+		CFrame.new(origin + Vector3.new(0, 13, -8)),
+		frameColor,
+		Enum.Material.Neon
+	)
+	createPart(
+		model,
+		"TopTrimSouth",
+		Vector3.new(16.7, 0.55, 0.55),
+		CFrame.new(origin + Vector3.new(0, 13, 8)),
+		frameColor,
+		Enum.Material.Neon
+	)
+	createPart(
+		model,
+		"TopTrimWest",
+		Vector3.new(0.55, 0.55, 16.7),
+		CFrame.new(origin + Vector3.new(-8, 13, 0)),
+		frameColor,
+		Enum.Material.Neon
+	)
+	createPart(
+		model,
+		"TopTrimEast",
+		Vector3.new(0.55, 0.55, 16.7),
+		CFrame.new(origin + Vector3.new(8, 13, 0)),
+		frameColor,
+		Enum.Material.Neon
+	)
+
+	createPart(
+		model,
+		"BottomTrimNorth",
+		Vector3.new(16.7, 0.55, 0.55),
+		CFrame.new(origin + Vector3.new(0, 0.25, -8)),
+		frameColor,
+		Enum.Material.Neon
+	)
+	createPart(
+		model,
+		"BottomTrimSouth",
+		Vector3.new(16.7, 0.55, 0.55),
+		CFrame.new(origin + Vector3.new(0, 0.25, 8)),
+		frameColor,
+		Enum.Material.Neon
+	)
+	createPart(
+		model,
+		"BottomTrimWest",
+		Vector3.new(0.55, 0.55, 16.7),
+		CFrame.new(origin + Vector3.new(-8, 0.25, 0)),
+		frameColor,
+		Enum.Material.Neon
+	)
+	createPart(
+		model,
+		"BottomTrimEast",
+		Vector3.new(0.55, 0.55, 16.7),
+		CFrame.new(origin + Vector3.new(8, 0.25, 0)),
+		frameColor,
+		Enum.Material.Neon
+	)
+
+	local roofBar = createPart(
+		model,
+		"RoofSignBar",
+		Vector3.new(16.7, 0.6, 0.6),
+		CFrame.new(origin + Vector3.new(0, 13, 0)),
+		frameColor,
+		Enum.Material.Neon
+	)
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "BanCageSign"
+	billboard.Adornee = roofBar
+	billboard.Size = UDim2.fromOffset(220, 48)
+	billboard.StudsOffset = Vector3.new(0, 2.2, 0)
+	billboard.AlwaysOnTop = false
+	billboard.MaxDistance = 180
+
+	local label = Instance.new("TextLabel")
+	label.Name = "SignLabel"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.Text = "BAN CAGE"
+	label.TextColor3 = Color3.fromRGB(255, 60, 70)
+	label.TextStrokeColor3 = Color3.new(0, 0, 0)
+	label.TextStrokeTransparency = 0.2
+	label.TextScaled = true
+	label.Parent = billboard
+
+	billboard.Parent = roofBar
+	model.Parent = Workspace
+	return model
+end
+
+local function clearCharacterPunishmentVisuals(character: Model)
+	for _, visualName in { "ExposedVest", "ExposedVestBillboard", "BuiltDifferentTag" } do
+		local found = character:FindFirstChild(visualName, true)
+		while found do
+			found:Destroy()
+			found = character:FindFirstChild(visualName, true)
+		end
+	end
+end
+
+local function applyCharacterPunishmentVisuals(player: Player, character: Model)
+	clearCharacterPunishmentVisuals(character)
+
+	local punishment = activePunishments[player.UserId]
+	if punishment == "exposedNerf" then
+		local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+		if torso and torso:IsA("BasePart") then
+			local vest = Instance.new("Part")
+			vest.Name = "ExposedVest"
+			vest.Size = torso.Size + Vector3.new(0.35, 0.25, 0.35)
+			vest.Color = Color3.fromRGB(255, 85, 25)
+			vest.Material = Enum.Material.Neon
+			vest.Transparency = 0.15
+			vest.Massless = true
+			vest.CanCollide = false
+			vest.CanTouch = false
+			vest.CanQuery = false
+			vest.TopSurface = Enum.SurfaceType.Smooth
+			vest.BottomSurface = Enum.SurfaceType.Smooth
+			vest.CFrame = torso.CFrame
+			vest.Parent = character
+
+			local weld = Instance.new("WeldConstraint")
+			weld.Name = "ExposedVestWeld"
+			weld.Part0 = torso
+			weld.Part1 = vest
+			weld.Parent = vest
+		end
+
+		local head = character:FindFirstChild("Head")
+		local anchor = if head and head:IsA("BasePart")
+			then head
+			elseif torso and torso:IsA("BasePart") then torso
+			else nil
+		if anchor then
+			local billboard = Instance.new("BillboardGui")
+			billboard.Name = "ExposedVestBillboard"
+			billboard.Adornee = anchor
+			billboard.Size = UDim2.fromOffset(180, 36)
+			billboard.StudsOffset = Vector3.new(0, 2.8, 0)
+			billboard.AlwaysOnTop = false
+			billboard.MaxDistance = 140
+
+			local label = Instance.new("TextLabel")
+			label.Name = "ExposedText"
+			label.Size = UDim2.fromScale(1, 1)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.GothamBold
+			label.Text = "EXPOSED"
+			label.TextColor3 = Color3.fromRGB(255, 90, 30)
+			label.TextStrokeColor3 = Color3.new(0, 0, 0)
+			label.TextStrokeTransparency = 0.2
+			label.TextScaled = true
+			label.Parent = billboard
+
+			billboard.Parent = anchor
+		end
+	end
+
+	if activeBuiltDifferent[player.UserId] == true then
+		local head = character:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			local billboard = Instance.new("BillboardGui")
+			billboard.Name = "BuiltDifferentTag"
+			billboard.Adornee = head
+			billboard.Size = UDim2.fromOffset(220, 38)
+			billboard.StudsOffset = Vector3.new(0, 2.8, 0)
+			billboard.AlwaysOnTop = false
+			billboard.MaxDistance = 140
+
+			local label = Instance.new("TextLabel")
+			label.Name = "BuiltDifferentText"
+			label.Size = UDim2.fromScale(1, 1)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.GothamBold
+			label.Text = "★ BUILT DIFFERENT ★"
+			label.TextColor3 = Color3.fromRGB(255, 215, 75)
+			label.TextStrokeColor3 = Color3.fromRGB(80, 50, 0)
+			label.TextStrokeTransparency = 0.15
+			label.TextScaled = true
+			label.Parent = billboard
+
+			billboard.Parent = head
+		end
+	end
+end
+
+local function syncPlayerPunishmentAttributes(player: Player)
+	player:SetAttribute("ActivePunishment", activePunishments[player.UserId] or "")
+	player:SetAttribute("BuiltDifferent", activeBuiltDifferent[player.UserId] == true)
 end
 
 local function teleportCharacter(character: Model, targetCFrame: CFrame)
@@ -574,7 +851,8 @@ local function onCharacterAdded(player: Player, character: Model)
 	end
 
 	local roundState = roundStateRef
-	if roundState and roundState:GetAttribute("Phase") == "Tribunal" then
+	local phase = if roundState then roundState:GetAttribute("Phase") else nil
+	if phase == "Tribunal" then
 		local courtroom = ensureCourtroom()
 		if player.UserId == currentAccusedUserId then
 			placeDefendantOnPodium(player, character, courtroom)
@@ -583,13 +861,19 @@ local function onCharacterAdded(player: Player, character: Model)
 				CFrame.lookAt(courtroom.voterSpawnCenter, courtroom.voterSpawnCenter + Vector3.new(0, 0, -1))
 			teleportCharacter(character, spawnCFrame)
 		end
+	elseif phase == "Firefight" and activePunishments[player.UserId] == "banCage" then
+		ensureBanCage()
+		teleportCharacter(character, CFrame.new(Config.BanCageOrigin + Vector3.new(0, 3.5, 0)))
 	else
 		teleportCharacter(character, ArenaManager.GetBestSpawnCFrame(player))
 	end
+
+	applyCharacterPunishmentVisuals(player, character)
 end
 
 local function setupPlayer(player: Player)
 	respawnTokens[player] = respawnTokens[player] or 0
+	syncPlayerPunishmentAttributes(player)
 	characterAddedConnections[player] = player.CharacterAdded:Connect(function(character)
 		onCharacterAdded(player, character)
 	end)
@@ -629,6 +913,10 @@ local function waitCountdown(roundState: Folder, duration: number, onTick: (() -
 	if onTick then
 		onTick()
 	end
+end
+
+function TribunalManager.GetActivePunishment(player: Player): BanPunishment?
+	return activePunishments[player.UserId]
 end
 
 function TribunalManager.OnPlayerEliminated(killer: Player, victim: Player)
@@ -873,6 +1161,7 @@ function TribunalManager.RunTribunal(roundState: Folder)
 	end
 
 	if outcome == "EXPOSED" then
+		pendingPunishments[accusedUserId] = nextPunishment()
 		if accusedPlayer.Parent == Players then
 			local currentPoints = getPlayerPoints(accusedPlayer)
 			if currentPoints > 0 then
@@ -894,12 +1183,20 @@ function TribunalManager.RunTribunal(roundState: Folder)
 			end
 		end
 	elseif outcome == "SKILL ISSUE" then
+		pendingBuiltDifferent[accusedUserId] = true
 		if accusedPlayer.Parent == Players then
 			PointsManager.AddPoints(accusedPlayer, Config.TribunalFalseBanReward)
 		end
 		for voter, vote in lastVotes do
-			if voter.Parent == Players and vote == "LEGIT" then
-				PointsManager.AddPoints(voter, Config.TribunalCorrectVoteReward)
+			if voter.Parent == Players then
+				if vote == "LEGIT" then
+					PointsManager.AddPoints(voter, Config.TribunalCorrectVoteReward)
+				elseif vote == "BAN" then
+					local penalty = math.min(Config.TribunalCriedWolfPenalty, getPlayerPoints(voter))
+					if penalty > 0 then
+						PointsManager.DeductPoints(voter, penalty)
+					end
+				end
 			end
 		end
 	elseif outcome == "UNDETECTED" then
@@ -1011,6 +1308,127 @@ function TribunalManager.Start()
 	tribunalEvent.Parent = remoteFolder
 	tribunalEventRemote = tribunalEvent
 
+	local fireTomato = Instance.new("RemoteEvent")
+	fireTomato.Name = "FireTomato"
+	fireTomato.Parent = remoteFolder
+
+	local tomatoProjectile = Instance.new("RemoteEvent")
+	tomatoProjectile.Name = "TomatoProjectile"
+	tomatoProjectile.Parent = remoteFolder
+	tomatoProjectileRemote = tomatoProjectile
+
+	local tomatoSplat = Instance.new("RemoteEvent")
+	tomatoSplat.Name = "TomatoSplat"
+	tomatoSplat.Parent = remoteFolder
+	tomatoSplatRemote = tomatoSplat
+
+	fireTomato.OnServerEvent:Connect(function(player: Player, reportedOrigin: unknown, reportedDirection: unknown)
+		if player.Parent ~= Players then
+			return
+		end
+		local currentState = roundStateRef
+		if not currentState or currentState:GetAttribute("Phase") ~= "Firefight" then
+			return
+		end
+		if activePunishments[player.UserId] ~= "banCage" then
+			return
+		end
+		local character = player.Character
+		if not character then
+			return
+		end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		local head = character:FindFirstChild("Head")
+		if not humanoid or humanoid.Health <= 0 or not head or not head:IsA("BasePart") then
+			return
+		end
+		if not isFiniteVector3(reportedOrigin) or not isFiniteVector3(reportedDirection) then
+			return
+		end
+		local originVec = reportedOrigin :: Vector3
+		local dirVec = reportedDirection :: Vector3
+		if (originVec - head.Position).Magnitude > 6 then
+			return
+		end
+		local dirMag = dirVec.Magnitude
+		if dirMag < 0.99 or dirMag > 1.01 then
+			return
+		end
+		local now = time()
+		if now - (lastTomatoAt[player] or -math.huge) < Config.TomatoCooldown then
+			return
+		end
+		lastTomatoAt[player] = now
+
+		local direction = dirVec.Unit
+		local origin = head.Position + direction * 1.2
+		local velocity = direction * Config.TomatoSpeed
+		local gravity = Vector3.new(0, -Config.TomatoGravity, 0)
+		local maxFlight = Config.TomatoMaxFlightTime
+		local dtStep = 0.05
+
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		local filterInstances: { Instance } = { character }
+		local banCage = Workspace:FindFirstChild("BanCage")
+		if banCage then
+			table.insert(filterInstances, banCage)
+		end
+		rayParams.FilterDescendantsInstances = filterInstances
+		rayParams.IgnoreWater = true
+
+		local impactPos = origin + velocity * maxFlight + 0.5 * gravity * maxFlight * maxFlight
+		local flightTime = maxFlight
+		local prevPos = origin
+		local elapsed = 0
+		while elapsed < maxFlight do
+			local nextElapsed = math.min(maxFlight, elapsed + dtStep)
+			local nextPos = origin + velocity * nextElapsed + 0.5 * gravity * nextElapsed * nextElapsed
+			local segment = nextPos - prevPos
+			local result = Workspace:Raycast(prevPos, segment, rayParams)
+			if result then
+				impactPos = result.Position
+				local segLen = segment.Magnitude
+				if segLen > 1e-4 then
+					local frac = math.clamp((result.Position - prevPos).Magnitude / segLen, 0, 1)
+					flightTime = elapsed + (nextElapsed - elapsed) * frac
+				else
+					flightTime = nextElapsed
+				end
+				break
+			end
+			prevPos = nextPos
+			elapsed = nextElapsed
+		end
+
+		if tomatoProjectileRemote then
+			tomatoProjectileRemote:FireAllClients(origin, velocity, impactPos, flightTime)
+		end
+
+		task.delay(flightTime, function()
+			local latestState = roundStateRef
+			if not latestState or latestState:GetAttribute("Phase") ~= "Firefight" then
+				return
+			end
+			if not tomatoSplatRemote then
+				return
+			end
+			for _, victim in Players:GetPlayers() do
+				if victim == player or victim.Parent ~= Players then
+					continue
+				end
+				local victimChar = victim.Character
+				local victimHumanoid = if victimChar then victimChar:FindFirstChildOfClass("Humanoid") else nil
+				local victimRoot = if victimChar then victimChar:FindFirstChild("HumanoidRootPart") else nil
+				if victimHumanoid and victimHumanoid.Health > 0 and victimRoot and victimRoot:IsA("BasePart") then
+					if (victimRoot.Position - impactPos).Magnitude <= Config.TomatoSplashRadius then
+						tomatoSplatRemote:FireClient(victim)
+					end
+				end
+			end
+		end)
+	end)
+
 	flagSuspect.OnServerInvoke = function(flagger: Player, targetUserId: unknown): (boolean, string)
 		if flagger.Parent ~= Players then
 			return false, "Player unavailable."
@@ -1024,6 +1442,7 @@ function TribunalManager.Start()
 	remoteFolder.Parent = ReplicatedStorage
 
 	ensureCourtroom()
+	ensureBanCage()
 
 	Players.PlayerAdded:Connect(setupPlayer)
 	Players.PlayerRemoving:Connect(function(player)
@@ -1042,6 +1461,7 @@ function TribunalManager.Start()
 		respawnTokens[player] = nil
 		lockedDefendantStats[player] = nil
 		lastKillerByVictim[player] = nil
+		lastTomatoAt[player] = nil
 	end)
 
 	for _, player in Players:GetPlayers() do
@@ -1058,6 +1478,9 @@ function TribunalManager.Start()
 			clearVerdictEffects()
 			currentAccusedUserId = nil
 			clearRoundTracking()
+			table.clear(activePunishments)
+			table.clear(activeBuiltDifferent)
+			table.clear(lastTomatoAt)
 			roundState:SetAttribute("TribunalStage", "")
 			roundState:SetAttribute("BanVotes", 0)
 			roundState:SetAttribute("LegitVotes", 0)
@@ -1066,8 +1489,12 @@ function TribunalManager.Start()
 			for _, player in players do
 				clearPodiumHighlight(player)
 				lockedDefendantStats[player] = nil
+				syncPlayerPunishmentAttributes(player)
 
 				local character = player.Character
+				if character then
+					clearCharacterPunishmentVisuals(character)
+				end
 				local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 				if not character or not humanoid or humanoid.Health <= 0 then
 					spawnCharacterAsync(player)
@@ -1081,6 +1508,37 @@ function TribunalManager.Start()
 			end
 		elseif phase == "Prep" then
 			clearRoundTracking()
+			table.clear(activePunishments)
+			for userId, punishment in pendingPunishments do
+				activePunishments[userId] = punishment
+			end
+			table.clear(pendingPunishments)
+
+			table.clear(activeBuiltDifferent)
+			for userId, isBuiltDifferent in pendingBuiltDifferent do
+				activeBuiltDifferent[userId] = isBuiltDifferent
+			end
+			table.clear(pendingBuiltDifferent)
+
+			for _, player in Players:GetPlayers() do
+				syncPlayerPunishmentAttributes(player)
+				if player.Character then
+					applyCharacterPunishmentVisuals(player, player.Character)
+				end
+			end
+		elseif phase == "Firefight" then
+			ensureBanCage()
+			for _, player in Players:GetPlayers() do
+				local character = player.Character
+				if not character then
+					continue
+				end
+				local humanoid = character:FindFirstChildOfClass("Humanoid")
+				if activePunishments[player.UserId] == "banCage" and humanoid and humanoid.Health > 0 then
+					teleportCharacter(character, CFrame.new(Config.BanCageOrigin + Vector3.new(0, 3.5, 0)))
+				end
+				applyCharacterPunishmentVisuals(player, character)
+			end
 		end
 	end)
 end

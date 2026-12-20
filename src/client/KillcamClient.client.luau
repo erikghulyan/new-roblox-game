@@ -1,6 +1,7 @@
 --!strict
 
 local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -43,6 +44,8 @@ local tribunalRemotes = ReplicatedStorage:WaitForChild("TribunalRemotes")
 local flagSuspectRemote = tribunalRemotes:WaitForChild("FlagSuspect") :: RemoteFunction
 local playKillcamRemote = tribunalRemotes:WaitForChild("PlayKillcam") :: RemoteEvent
 local tribunalEventRemote = tribunalRemotes:WaitForChild("TribunalEvent") :: RemoteEvent
+local tomatoProjectileRemote = tribunalRemotes:WaitForChild("TomatoProjectile") :: RemoteEvent
+local tomatoSplatRemote = tribunalRemotes:WaitForChild("TomatoSplat") :: RemoteEvent
 
 local killcamActive = false
 local flagMenuOpen = false
@@ -57,6 +60,15 @@ local currentTribunalStage: string = ""
 local currentAccusedUserId: number? = nil
 local currentAccusedName = ""
 local banFlashToken = 0
+local tomatoSplatToken = 0
+local activeTomatoBlur: BlurEffect? = nil
+local activeTomatoBlurTween: Tween? = nil
+local activeTomatoOverlayTween: Tween? = nil
+local activeXRayHighlights: { [Instance]: Highlight } = {}
+local xrayEnabled = false
+local manualSlowMoOverride: boolean? = nil
+local manualXRayOverride: boolean? = nil
+local currentReplayPassIndex = 1
 local fxRng = Random.new()
 
 -- HUD Construction
@@ -83,6 +95,16 @@ banFlashStroke.Thickness = 18
 banFlashStroke.Transparency = 1
 banFlashStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 banFlashStroke.Parent = banFlashFrame
+
+local tomatoSplatOverlay = Instance.new("Frame")
+tomatoSplatOverlay.Name = "TomatoSplatOverlay"
+tomatoSplatOverlay.Size = UDim2.fromScale(1, 1)
+tomatoSplatOverlay.BackgroundColor3 = Color3.fromRGB(200, 32, 24)
+tomatoSplatOverlay.BackgroundTransparency = 1
+tomatoSplatOverlay.BorderSizePixel = 0
+tomatoSplatOverlay.ZIndex = 0
+tomatoSplatOverlay.Visible = false
+tomatoSplatOverlay.Parent = gui
 
 local function makeCorner(parent: GuiObject, radius: number)
 	local corner = Instance.new("UICorner")
@@ -291,6 +313,55 @@ tribunalSubLabel.TextSize = 17
 tribunalSubLabel.Text = ""
 tribunalSubLabel.Parent = tribunalBanner
 
+-- Replay Controls Bar (visible only during Tribunal stage == "Replay")
+local replayControls = Instance.new("Frame")
+replayControls.Name = "ReplayControls"
+replayControls.AnchorPoint = Vector2.new(0.5, 0)
+replayControls.Position = UDim2.new(0.5, 0, 0, 198)
+replayControls.Size = UDim2.fromOffset(396, 40)
+replayControls.BackgroundColor3 = Color3.fromRGB(16, 20, 26)
+replayControls.BackgroundTransparency = 0.1
+replayControls.BorderSizePixel = 0
+replayControls.Visible = false
+replayControls.Parent = gui
+makeCorner(replayControls, 8)
+makeStroke(replayControls, Color3.fromRGB(76, 92, 114), 1.5, 0.25)
+
+local replayControlsLayout = Instance.new("UIListLayout")
+replayControlsLayout.FillDirection = Enum.FillDirection.Horizontal
+replayControlsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+replayControlsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+replayControlsLayout.Padding = UDim.new(0, 10)
+replayControlsLayout.Parent = replayControls
+
+local slowMoButton = Instance.new("TextButton")
+slowMoButton.Name = "SlowMoButton"
+slowMoButton.Size = UDim2.fromOffset(186, 28)
+slowMoButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
+slowMoButton.BorderSizePixel = 0
+slowMoButton.Font = Enum.Font.GothamBold
+slowMoButton.Text = "[1] SLOW-MO 0.5x"
+slowMoButton.TextColor3 = Color3.fromRGB(220, 230, 242)
+slowMoButton.TextSize = 13
+slowMoButton.AutoButtonColor = true
+slowMoButton.Parent = replayControls
+makeCorner(slowMoButton, 6)
+local slowMoStroke = makeStroke(slowMoButton, Color3.fromRGB(90, 108, 132), 1.5, 0.3)
+
+local xrayButton = Instance.new("TextButton")
+xrayButton.Name = "XRayButton"
+xrayButton.Size = UDim2.fromOffset(172, 28)
+xrayButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
+xrayButton.BorderSizePixel = 0
+xrayButton.Font = Enum.Font.GothamBold
+xrayButton.Text = "[2] X-RAY"
+xrayButton.TextColor3 = Color3.fromRGB(220, 230, 242)
+xrayButton.TextSize = 13
+xrayButton.AutoButtonColor = true
+xrayButton.Parent = replayControls
+makeCorner(xrayButton, 6)
+local xrayStroke = makeStroke(xrayButton, Color3.fromRGB(90, 108, 132), 1.5, 0.3)
+
 gui.Parent = playerGui
 
 -- InputContext / InputAction / InputBinding
@@ -308,6 +379,13 @@ menuContext.Sink = true
 menuContext.Enabled = false
 menuContext.Parent = playerScripts
 
+local replayInputContext = Instance.new("InputContext")
+replayInputContext.Name = "TribunalReplayInputs"
+replayInputContext.Priority = 2150
+replayInputContext.Sink = false
+replayInputContext.Enabled = false
+replayInputContext.Parent = playerScripts
+
 local function createKeyAction(parentContext: InputContext, name: string, keyCode: Enum.KeyCode): InputAction
 	local inputAction = Instance.new("InputAction")
 	inputAction.Name = name
@@ -322,6 +400,8 @@ end
 local flagAction = createKeyAction(tribunalContext, "FlagSuspect", Enum.KeyCode.F)
 local confirmFlagAction = createKeyAction(menuContext, "ConfirmFlag", Enum.KeyCode.F)
 local closeMenuAction = createKeyAction(menuContext, "CloseMenu", Enum.KeyCode.Escape)
+local replaySlowMoAction = createKeyAction(replayInputContext, "SlowMoToggle", Enum.KeyCode.One)
+local replayXRayAction = createKeyAction(replayInputContext, "XRayToggle", Enum.KeyCode.Two)
 
 local slotKeyCodes: { Enum.KeyCode } = {
 	Enum.KeyCode.One,
@@ -825,6 +905,288 @@ local function playClip(clip: SerializedClip, mode: "Killcam" | "Tribunal", gene
 	end
 end
 
+local function getEffectiveSlowMo(): boolean
+	if manualSlowMoOverride ~= nil then
+		return manualSlowMoOverride
+	end
+	return currentReplayPassIndex == 2
+end
+
+local function getEffectiveXRay(): boolean
+	if manualXRayOverride ~= nil then
+		return manualXRayOverride
+	end
+	return currentReplayPassIndex == 3
+end
+
+local function createOrEnsureXRayHighlight(target: Instance)
+	if not target:IsDescendantOf(Workspace) then
+		return
+	end
+	local existing = activeXRayHighlights[target]
+	if existing and existing.Parent ~= nil then
+		return
+	end
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "TribunalXRayHighlight"
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.FillColor = Color3.fromRGB(0, 215, 255)
+	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+	highlight.FillTransparency = 0.65
+	highlight.OutlineTransparency = 0.05
+	highlight.Adornee = target
+	highlight.Parent = target
+	activeXRayHighlights[target] = highlight
+end
+
+local function clearAllXRayHighlights()
+	for target, highlight in activeXRayHighlights do
+		if highlight and highlight.Parent ~= nil then
+			highlight:Destroy()
+		end
+		activeXRayHighlights[target] = nil
+	end
+	table.clear(activeXRayHighlights)
+end
+
+local function setXRayEnabled(enabled: boolean)
+	xrayEnabled = enabled
+	if not enabled then
+		clearAllXRayHighlights()
+		return
+	end
+
+	-- Prune stale highlights whose target was removed
+	for target, highlight in activeXRayHighlights do
+		if not target:IsDescendantOf(Workspace) or highlight.Parent == nil then
+			if highlight and highlight.Parent ~= nil then
+				highlight:Destroy()
+			end
+			activeXRayHighlights[target] = nil
+		end
+	end
+
+	for _, other in Players:GetPlayers() do
+		local character = other.Character
+		if character then
+			createOrEnsureXRayHighlight(character)
+		end
+	end
+
+	local dummy = Workspace:FindFirstChild("TrainingDummy")
+	if dummy then
+		createOrEnsureXRayHighlight(dummy)
+	end
+end
+
+local function getPassLabel(passIndex: number): string
+	if passIndex == 1 then
+		return "PASS 1: 1.0x NORMAL"
+	elseif passIndex == 2 then
+		return "PASS 2: 0.5x SLOW-MO"
+	else
+		return "PASS 3: X-RAY WALLS"
+	end
+end
+
+local function refreshReplayControlsUI()
+	if currentTribunalStage ~= "Replay" then
+		return
+	end
+	local slowMoActive = getEffectiveSlowMo()
+	local xrayActive = getEffectiveXRay()
+
+	if slowMoActive then
+		slowMoButton.BackgroundColor3 = Color3.fromRGB(78, 56, 20)
+		slowMoButton.TextColor3 = Color3.fromRGB(255, 218, 128)
+		slowMoStroke.Color = Color3.fromRGB(255, 186, 74)
+		slowMoStroke.Transparency = 0.05
+	else
+		slowMoButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
+		slowMoButton.TextColor3 = Color3.fromRGB(220, 230, 242)
+		slowMoStroke.Color = Color3.fromRGB(90, 108, 132)
+		slowMoStroke.Transparency = 0.3
+	end
+
+	if xrayActive then
+		xrayButton.BackgroundColor3 = Color3.fromRGB(16, 62, 76)
+		xrayButton.TextColor3 = Color3.fromRGB(130, 240, 255)
+		xrayStroke.Color = Color3.fromRGB(0, 215, 255)
+		xrayStroke.Transparency = 0.05
+	else
+		xrayButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
+		xrayButton.TextColor3 = Color3.fromRGB(220, 230, 242)
+		xrayStroke.Color = Color3.fromRGB(90, 108, 132)
+		xrayStroke.Transparency = 0.3
+	end
+
+	local label = getPassLabel(currentReplayPassIndex)
+	local overrides: { string } = {}
+	if manualSlowMoOverride ~= nil and manualSlowMoOverride ~= (currentReplayPassIndex == 2) then
+		table.insert(overrides, if manualSlowMoOverride then "0.5x" else "1.0x")
+	end
+	if manualXRayOverride ~= nil and manualXRayOverride ~= (currentReplayPassIndex == 3) then
+		table.insert(overrides, if manualXRayOverride then "X-RAY ON" else "X-RAY OFF")
+	end
+	if #overrides > 0 then
+		tribunalSubLabel.Text = label .. "  •  " .. table.concat(overrides, " + ")
+	else
+		tribunalSubLabel.Text = label
+	end
+end
+
+local function setReplayControlsActive(active: boolean)
+	replayControls.Visible = active
+	replayInputContext.Enabled = active
+	if not active then
+		manualSlowMoOverride = nil
+		manualXRayOverride = nil
+		currentReplayPassIndex = 1
+		setXRayEnabled(false)
+	else
+		refreshReplayControlsUI()
+	end
+end
+
+local function toggleSlowMoOverride()
+	if currentTribunalStage ~= "Replay" then
+		return
+	end
+	manualSlowMoOverride = not getEffectiveSlowMo()
+	refreshReplayControlsUI()
+end
+
+local function toggleXRayOverride()
+	if currentTribunalStage ~= "Replay" then
+		return
+	end
+	local nextState = not getEffectiveXRay()
+	manualXRayOverride = nextState
+	setXRayEnabled(nextState)
+	refreshReplayControlsUI()
+end
+
+local function spawnTomatoSplatBurst(impactPos: Vector3)
+	for i = 1, 4 do
+		local angle = (i / 4) * math.pi * 2 + fxRng:NextNumber(-0.35, 0.35)
+		local radialDist = fxRng:NextNumber(1.1, 2.3)
+		local heightOffset = fxRng:NextNumber(0.5, 1.5)
+		local droplet = createFxPart(
+			"TomatoSplatDroplet",
+			Enum.PartType.Ball,
+			Vector3.new(0.34, 0.34, 0.34),
+			CFrame.new(impactPos),
+			Color3.fromRGB(230, 42, 36),
+			Enum.Material.Neon,
+			0.05,
+			0.55
+		)
+		local endPos = impactPos + Vector3.new(math.cos(angle) * radialDist, heightOffset, math.sin(angle) * radialDist)
+		TweenService:Create(
+			droplet,
+			TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Position = endPos, Size = Vector3.new(0.12, 0.12, 0.12), Transparency = 1 }
+		):Play()
+	end
+end
+
+local function playTribunalReplayLoop(clip: SerializedClip, totalDuration: number, generation: number)
+	local frames = clip.frames
+	if #frames == 0 then
+		return
+	end
+
+	local rawClipDuration = clip.duration
+	local safeClipDuration = if typeof(rawClipDuration) == "number"
+			and rawClipDuration > 0
+			and rawClipDuration == rawClipDuration
+			and math.abs(rawClipDuration) < math.huge
+		then rawClipDuration
+		else Config.KillcamDuration
+
+	local shots = clip.shots or {}
+	local spawnedShots: { [number]: boolean } = {}
+	local loopNumber = 1
+	currentReplayPassIndex = 1
+	manualSlowMoOverride = nil
+	manualXRayOverride = nil
+	setReplayControlsActive(true)
+	setXRayEnabled(getEffectiveXRay())
+	refreshReplayControlsUI()
+
+	local loopDeadline = os.clock() + totalDuration
+	local lastClock = os.clock()
+	local clipElapsed = 0
+	local frameIdx = 1
+
+	while isClipModeValid("Tribunal", generation) and currentTribunalStage == "Replay" do
+		local now = os.clock()
+		if now >= loopDeadline then
+			break
+		end
+		local dt = math.clamp(now - lastClock, 0, 0.2)
+		lastClock = now
+
+		local speed = if getEffectiveSlowMo() then 0.5 else 1.0
+		clipElapsed += dt * speed
+
+		if clipElapsed >= safeClipDuration and #frames > 1 then
+			loopNumber += 1
+			currentReplayPassIndex = ((loopNumber - 1) % 3) + 1
+			clipElapsed = 0
+			frameIdx = 1
+			table.clear(spawnedShots)
+			setXRayEnabled(getEffectiveXRay())
+			refreshReplayControlsUI()
+		end
+
+		local clampedElapsed = math.clamp(clipElapsed, 0, safeClipDuration)
+		local pos: Vector3
+		local look: Vector3
+
+		if #frames == 1 then
+			local onlyFrame = frames[1]
+			pos = if safeVector3Finite(onlyFrame.headPos) then onlyFrame.headPos else Vector3.new(0, 5, 0)
+			look = safeLookVector(onlyFrame.lookVector)
+		else
+			while frameIdx < #frames and frames[frameIdx + 1].dt <= clampedElapsed do
+				frameIdx += 1
+			end
+
+			local f1 = frames[frameIdx]
+			local f2 = frames[math.min(frameIdx + 1, #frames)]
+			if frameIdx >= #frames or clampedElapsed <= f1.dt then
+				pos = if safeVector3Finite(f1.headPos) then f1.headPos else Vector3.new(0, 5, 0)
+				look = safeLookVector(f1.lookVector)
+			else
+				local span = f2.dt - f1.dt
+				local alpha = if span > 1e-6 then math.clamp((clampedElapsed - f1.dt) / span, 0, 1) else 0
+				local p1 = if safeVector3Finite(f1.headPos) then f1.headPos else Vector3.new(0, 5, 0)
+				local p2 = if safeVector3Finite(f2.headPos) then f2.headPos else p1
+				pos = p1:Lerp(p2, alpha)
+				local l1 = safeLookVector(f1.lookVector)
+				local l2 = safeLookVector(f2.lookVector)
+				look = safeLookVector(l1:Lerp(l2, alpha))
+			end
+		end
+
+		local camera = Workspace.CurrentCamera
+		if camera then
+			camera.CameraType = Enum.CameraType.Scriptable
+			camera.CFrame = CFrame.lookAt(pos, pos + look)
+		end
+
+		for i, shot in shots do
+			if not spawnedShots[i] and shot.dt <= clampedElapsed then
+				spawnedShots[i] = true
+				spawnClipTracer(shot)
+			end
+		end
+
+		RunService.RenderStepped:Wait()
+	end
+end
+
 local function updateTribunalVotesText()
 	if currentTribunalStage ~= "Voting" then
 		return
@@ -873,6 +1235,23 @@ end)
 
 closeMenuButton.Activated:Connect(function()
 	setFlagMenuOpen(false)
+end)
+
+slowMoButton.Activated:Connect(toggleSlowMoOverride)
+xrayButton.Activated:Connect(toggleXRayOverride)
+
+replaySlowMoAction.Pressed:Connect(function()
+	if UserInputService:GetFocusedTextBox() then
+		return
+	end
+	toggleSlowMoOverride()
+end)
+
+replayXRayAction.Pressed:Connect(function()
+	if UserInputService:GetFocusedTextBox() then
+		return
+	end
+	toggleXRayOverride()
 end)
 
 for i, slotAction in slotActions do
@@ -958,17 +1337,27 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 		tribunalStroke.Color = Color3.fromRGB(240, 188, 92)
 		tribunalTitleLabel.TextColor3 = Color3.fromRGB(255, 240, 204)
 		tribunalTitleLabel.Text = "TRIBUNAL: Reviewing " .. payload.accusedName .. "'s Clip"
-		tribunalSubLabel.Text = "Watch closely — decide LEGIT or BAN"
+		tribunalSubLabel.Text = getPassLabel(1)
 		tribunalBanner.Visible = true
+
+		local rawDuration = payload.duration
+		local totalDuration = if typeof(rawDuration) == "number"
+				and rawDuration > 0
+				and rawDuration == rawDuration
+				and math.abs(rawDuration) < math.huge
+			then rawDuration
+			else Config.TribunalReplayDuration
 
 		player:SetAttribute("TribunalReplayActive", true)
 		if payload.clip and typeof(payload.clip) == "table" and typeof(payload.clip.frames) == "table" then
-			playClip(payload.clip, "Tribunal", generation)
+			playTribunalReplayLoop(payload.clip, totalDuration, generation)
 		end
 		if playbackGeneration == generation then
+			setReplayControlsActive(false)
 			player:SetAttribute("TribunalReplayActive", false)
 		end
 	elseif payload.stage == "Voting" then
+		setReplayControlsActive(false)
 		player:SetAttribute("TribunalReplayActive", false)
 		restoreCustomCamera()
 
@@ -981,6 +1370,7 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 		tribunalBanner.Visible = true
 		updateTribunalVotesText()
 	elseif payload.stage == "Verdict" then
+		setReplayControlsActive(false)
 		player:SetAttribute("TribunalReplayActive", false)
 		restoreCustomCamera()
 
@@ -1021,6 +1411,123 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 	end
 end)
 
+tomatoProjectileRemote.OnClientEvent:Connect(
+	function(origin: unknown, velocity: unknown, impactPos: unknown, flightTime: unknown)
+		if
+			typeof(origin) ~= "Vector3"
+			or typeof(velocity) ~= "Vector3"
+			or typeof(impactPos) ~= "Vector3"
+			or typeof(flightTime) ~= "number"
+		then
+			return
+		end
+		if not safeVector3Finite(origin) or not safeVector3Finite(velocity) or not safeVector3Finite(impactPos) then
+			return
+		end
+		if flightTime <= 0 or flightTime ~= flightTime or math.abs(flightTime) == math.huge then
+			return
+		end
+
+		local clampedFlightTime = math.min(flightTime, Config.TomatoMaxFlightTime + 0.5)
+		local tomato = Instance.new("Part")
+		tomato.Name = "TomatoProjectileVisual"
+		tomato.Shape = Enum.PartType.Ball
+		tomato.Size = Vector3.new(0.85, 0.85, 0.85)
+		tomato.Color = Color3.fromRGB(235, 45, 40)
+		tomato.Material = Enum.Material.Neon
+		tomato.Anchored = true
+		tomato.CanCollide = false
+		tomato.CanTouch = false
+		tomato.CanQuery = false
+		tomato.CastShadow = false
+		tomato.Position = origin
+		tomato.Parent = Workspace
+
+		task.spawn(function()
+			local startClock = os.clock()
+			while tomato.Parent ~= nil do
+				local t = os.clock() - startClock
+				if t >= clampedFlightTime then
+					break
+				end
+				tomato.Position = origin + velocity * t - 0.5 * Vector3.yAxis * Config.TomatoGravity * t * t
+				RunService.RenderStepped:Wait()
+			end
+			if tomato.Parent ~= nil then
+				tomato:Destroy()
+			end
+			spawnTomatoSplatBurst(impactPos)
+		end)
+	end
+)
+
+tomatoSplatRemote.OnClientEvent:Connect(function()
+	tomatoSplatToken += 1
+	local token = tomatoSplatToken
+
+	if activeTomatoBlurTween then
+		activeTomatoBlurTween:Cancel()
+		activeTomatoBlurTween = nil
+	end
+	if activeTomatoOverlayTween then
+		activeTomatoOverlayTween:Cancel()
+		activeTomatoOverlayTween = nil
+	end
+
+	local blur: BlurEffect
+	if activeTomatoBlur and activeTomatoBlur.Parent == Lighting then
+		blur = activeTomatoBlur
+	else
+		local existing = Lighting:FindFirstChild("TomatoSplatBlur")
+		if existing and existing:IsA("BlurEffect") then
+			blur = existing
+		else
+			blur = Instance.new("BlurEffect")
+			blur.Name = "TomatoSplatBlur"
+			blur.Parent = Lighting
+		end
+		activeTomatoBlur = blur
+	end
+	blur.Size = 16
+
+	local blurDuration = Config.TomatoBlurDuration
+	local blurTween = TweenService:Create(
+		blur,
+		TweenInfo.new(blurDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = 0 }
+	)
+	activeTomatoBlurTween = blurTween
+	blurTween.Completed:Connect(function()
+		if tomatoSplatToken == token then
+			activeTomatoBlurTween = nil
+			if blur.Parent ~= nil then
+				blur:Destroy()
+			end
+			if activeTomatoBlur == blur then
+				activeTomatoBlur = nil
+			end
+		end
+	end)
+	blurTween:Play()
+
+	tomatoSplatOverlay.BackgroundTransparency = 0.52
+	tomatoSplatOverlay.Visible = true
+	local overlayTween = TweenService:Create(
+		tomatoSplatOverlay,
+		TweenInfo.new(blurDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ BackgroundTransparency = 1 }
+	)
+	activeTomatoOverlayTween = overlayTween
+	overlayTween.Completed:Connect(function()
+		if tomatoSplatToken == token then
+			activeTomatoOverlayTween = nil
+			tomatoSplatOverlay.Visible = false
+			tomatoSplatOverlay.BackgroundTransparency = 1
+		end
+	end)
+	overlayTween:Play()
+end)
+
 -- Lifecycle & Attribute Sync
 local function updatePhase()
 	local phase = roundState:GetAttribute("Phase")
@@ -1051,6 +1558,7 @@ local function updatePhase()
 		currentAccusedUserId = nil
 		currentAccusedName = ""
 		tribunalBanner.Visible = false
+		setReplayControlsActive(false)
 		if player:GetAttribute("TribunalReplayActive") == true then
 			playbackGeneration += 1
 			player:SetAttribute("TribunalReplayActive", false)
@@ -1085,7 +1593,27 @@ Players.PlayerAdded:Connect(function()
 		refreshFlagMenuList()
 	end
 end)
-Players.PlayerRemoving:Connect(function()
+Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
+	local leavingChar = leavingPlayer.Character
+	if leavingChar then
+		local highlight = activeXRayHighlights[leavingChar]
+		if highlight then
+			if highlight.Parent ~= nil then
+				highlight:Destroy()
+			end
+			activeXRayHighlights[leavingChar] = nil
+		end
+	end
+	if xrayEnabled then
+		for target, highlight in activeXRayHighlights do
+			if not target:IsDescendantOf(Workspace) or highlight.Parent == nil then
+				if highlight and highlight.Parent ~= nil then
+					highlight:Destroy()
+				end
+				activeXRayHighlights[target] = nil
+			end
+		end
+	end
 	if flagMenuOpen then
 		refreshFlagMenuList()
 	end

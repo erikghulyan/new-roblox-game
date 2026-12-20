@@ -4,6 +4,7 @@ export type Phase = "Intermission" | "Prep" | "Firefight" | "Tribunal"
 export type TribunalStage = "Replay" | "Voting" | "Verdict"
 export type TribunalOutcome = "EXPOSED" | "SKILL ISSUE" | "UNDETECTED" | "LEGIT"
 export type PadVote = "BAN" | "LEGIT" | "NONE"
+export type BanPunishment = "banCage" | "exposedNerf"
 
 export type SerializedFrame = {
 	dt: number,
@@ -31,7 +32,7 @@ local phaseDurations: { [Phase]: number } = {
 	Intermission = 10,
 	Prep = 10,
 	Firefight = 60,
-	Tribunal = 22,
+	Tribunal = 28,
 }
 
 return table.freeze({
@@ -44,15 +45,25 @@ return table.freeze({
 	KillcamSampleHz = 20,
 	KillcamDuration = 3,
 	KillcamMaxFrames = 60,
-	TribunalReplayDuration = 3,
+	TribunalReplayDuration = 9,
 	TribunalVoteDuration = 15,
 	TribunalVerdictDuration = 4,
 	CourtroomOrigin = Vector3.new(0, 200, 1600),
+	BanCageOrigin = Vector3.new(0, 34, 0),
 	TribunalExposedPenalty = 50,
+	TribunalCriedWolfPenalty = 150,
 	TribunalFlagBonus = 50,
 	TribunalCorrectVoteReward = 100,
 	TribunalLegitVoteReward = 50,
 	TribunalFalseBanReward = 100,
 	TribunalUndetectedReward = 150,
 	UndetectedStreakBaseBonus = 100,
+	TomatoCooldown = 0.6,
+	TomatoSpeed = 85,
+	TomatoGravity = 70,
+	TomatoMaxFlightTime = 2.5,
+	TomatoSplashRadius = 7,
+	TomatoBlurDuration = 0.5,
+	FoamPistolBodyDamage = 5,
+	FoamPistolHeadDamage = 10,
 })
