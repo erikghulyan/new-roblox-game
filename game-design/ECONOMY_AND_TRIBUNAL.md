@@ -12,7 +12,7 @@ Use "Coins" throughout the experience. Replace player-facing "Points", "PTS", "C
 | Match Coins | 100 starting coins at match entry, plus successfully settled pending earnings | Spend on weapons or executor scripts during Prep. Unspent balance carries between rounds in the same match. |
 | Lobby Coins | Unspent Match Coins banked at Match Summary | Persist across sessions and buy cosmetics. |
 
-The current 25-per-kill value, 100 starting balance and existing purchase prices are the initial baseline. Rebalance these separately using playtest data. A training dummy is for practice and should never generate persistent or competitive coins or kill statistics.
+The current 25-per-kill value, 100 starting balance and existing purchase prices are the Milestone 11 baseline. Milestone 12 updates the weapon and advanced-script prices, and treats starting coins as non-bankable match-only purchase credit spent first. Preserve all confirmed earned and saved balances. A training dummy is for practice and should never generate persistent or competitive coins or kill statistics.
 
 Pending Coins cannot be spent, transferred, saved, or included in the public spendable balance. The eliminated player retains their own Pending Coins. The killer receives exactly one award per confirmed elimination. The coin HUD should make the distinction immediately legible, for example "150 Coins | +75 Pending".
 
@@ -47,9 +47,9 @@ Previously secured Match Coins, Lobby Coins, unlocked cosmetics, and existing pu
 - The same server settlement path runs after Tribunal, when Tribunal is skipped, or when the selected suspect becomes unavailable. Every eligible participant's ledger is resolved exactly once; only a confirmed BAN verdict on a cheating suspect forfeits earnings.
 - Preserve the frozen cheat history through settlement; do not clear it during the transition to Intermission before payout. Pending Coins never carry to a new round or Match Summary.
 - Never trust client-provided damage, kill attribution, currency amount, cheat history or verdict. Validate phase, connected players, vote eligibility, distinct flaggers, and round identity on the server.
-- Keep the existing 1 flag per flagger/suspect/round and self-flag prohibition in live games. Prevent duplicate flags, stale round requests, double payout, and client-side wallet tampering. A tie or absent vote cannot convict. The existing vote rule compares BAN vs LEGIT votes; stricter majority/quorum is a recommendation for a later balance pass.
+- Keep the existing 1 flag per flagger/suspect/round and self-flag prohibition in live games. Prevent duplicate flags, stale round requests, double payout, and client-side wallet tampering. A tie or absent vote cannot convict. Milestone 11 preserves the existing vote rule. Milestone 13 supersedes it with a strict majority of eligible voters, minimum flag threshold in populated lobbies and a per-round flag budget. The approved payout matrix remains the same.
 - Handle departure/rejoin safely. Retain the server round record until resolution, so a disconnect cannot evade forfeiture or create a duplicate payout. If a disconnected participant cannot receive a confirmed reward, resolve according to a documented policy and never bank unresolved pending earnings.
-- Match Summary banks only the confirmed unspent Match Coins once. Preserve lifetime cosmetics and existing saved balances. Read the existing `lobbyPoints` data field as a legacy alias when the new field is absent; migrate to `lobbyCoins` idempotently without adding both values. Keep the current DataStore key and Studio fallback.
+- Match Summary banks only the confirmed unspent Match Coins once. When Milestone 12 is implemented, exclude unused match-only starter credit from permanent banking. Preserve lifetime cosmetics and existing saved balances. Read the existing `lobbyPoints` data field as a legacy alias when the new field is absent; migrate to `lobbyCoins` idempotently without adding both values. Keep the current DataStore key and Studio fallback.
 
 ## Implementation map
 
