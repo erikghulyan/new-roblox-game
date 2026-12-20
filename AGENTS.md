@@ -7,7 +7,7 @@
 
 ## Game design reference
 
-- Always read `GAME_DESIGN.md` in the repository root and the relevant documents linked from `game-design/` before designing or modifying UI, audio, or gameplay features. The approved specification takes precedence over historical milestones; recommended changes require owner approval.
+- Always read `GAME_DESIGN.md` in the repository root and the relevant documents linked from `game-design/` before designing or modifying UI, audio, or gameplay features. The approved specification takes precedence over historical milestones. Milestones explicitly queued in `MILESTONES.md` are approved work; implement them in order, mark completion after verification, and continue to the next eligible milestone without routine approval. Ideas outside the queue require owner approval.
 
 ## Roblox Studio MCP
 
@@ -41,7 +41,7 @@ After implementing any feature:
 - First-person shooter with locked first-person camera and raycast weapons.
 - Tribunal triggers at the end of Firefight. Players can flag suspects anytime during the round.
 - Verdict is decided by lobby majority vote using BAN vs. LEGIT pads.
-- Current baseline is free-for-all (FFA), with five rounds per match and rapid respawns. Team modes are future design proposals.
+- Current baseline is free-for-all (FFA), with five rounds per match and rapid respawns. 5v5 is queued as a private prototype in Milestone 24; FFA remains the public default.
 - MVP Cheats: ESP (75 Coins), WalkSpeed/Bhop (100 Coins), Silent Aim (150 Coins).
 - Currency terminology is Coins. Kills add 25 Pending Coins; pending earnings cannot be spent and settle once at the end of the round, including skipped Tribunals.
 - Only current-round pending kill coins are at risk. A cheating player voted BAN loses all of that round's pending coins. A legit player who is flagged keeps their earnings; a legit player voted BAN receives a false-conviction multiplier (initial 2x tuning).
