@@ -1,5 +1,11 @@
 # Roblox development rules
 
+## Strict Execution Rule (No Computer Use)
+- Never use Computer Use, GUI clicking, screen capture, or mouse/keyboard control in this project for the context of development.
+- Edit ALL scripts strictly as local `.luau` files in `src/` (synced by Rojo).
+- Use ONLY the `Roblox_Studio` MCP tools (`execute_luau`, `start_stop_play`, Explorer/Output inspection) for Studio interactions.
+- If a task seems to require clicking in the UI for playtesting, ask me to confirm before using Computer Use.
+
 ## Source of truth
 
 - Edit all game code exclusively in local `src/` `.luau` files, synced into Roblox Studio through Rojo.
