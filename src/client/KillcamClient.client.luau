@@ -1,6 +1,7 @@
 --!strict
 
 local Debris = game:GetService("Debris")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local Config = require(ReplicatedStorage.Shared.Config)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type SerializedClip = Config.SerializedClip
@@ -142,7 +144,7 @@ local flagHint = Instance.new("TextLabel")
 flagHint.Name = "FlagHint"
 flagHint.AnchorPoint = Vector2.new(0, 1)
 flagHint.Position = UDim2.new(0, 18, 1, -24)
-flagHint.Size = UDim2.fromOffset(238, 34)
+flagHint.Size = UDim2.fromOffset(290, 34)
 flagHint.BackgroundColor3 = UITheme.Colors.BgPrimary
 flagHint.BackgroundTransparency = 0.2
 flagHint.BorderSizePixel = 0
@@ -154,6 +156,26 @@ flagHint.Visible = false
 flagHint.Parent = gui
 makeCorner(flagHint, UITheme.Radii.Sm)
 makeStroke(flagHint, UITheme.Colors.Border, 1, 0.25)
+
+-- Touch Flag Button (visible only on Touch devices during Firefight)
+local touchFlagButton = Instance.new("TextButton")
+touchFlagButton.Name = "TouchFlagButton"
+touchFlagButton.AnchorPoint = Vector2.new(0, 1)
+touchFlagButton.Position = UDim2.new(0, 18, 1, -66)
+touchFlagButton.Size = UDim2.fromOffset(112, 44)
+touchFlagButton.BackgroundColor3 = UITheme.Colors.BgPrimary
+touchFlagButton.BackgroundTransparency = 0.12
+touchFlagButton.BorderSizePixel = 0
+touchFlagButton.Font = UITheme.Fonts.Heading
+touchFlagButton.Text = "FLAG"
+touchFlagButton.TextColor3 = UITheme.Colors.AccentRed
+touchFlagButton.TextSize = 16
+touchFlagButton.AutoButtonColor = true
+touchFlagButton.Active = true
+touchFlagButton.Visible = false
+touchFlagButton.Parent = gui
+makeCorner(touchFlagButton, UITheme.Radii.Md)
+makeStroke(touchFlagButton, UITheme.Colors.AccentRed, 1.5, 0.2)
 
 -- Toast Notification
 local toastBanner = Instance.new("Frame")
@@ -467,6 +489,12 @@ local replaySlowMoAction = createKeyAction(replayInputContext, "SlowMoToggle", E
 local replayXRayAction = createKeyAction(replayInputContext, "XRayToggle", Enum.KeyCode.Two)
 local replayRestartAction = createKeyAction(replayInputContext, "RestartClip", Enum.KeyCode.Three)
 
+InputDevice.BindGamepad(flagAction, Enum.KeyCode.DPadDown)
+InputDevice.BindGamepad(closeMenuAction, Enum.KeyCode.ButtonB)
+InputDevice.BindGamepad(replaySlowMoAction, Enum.KeyCode.ButtonX)
+InputDevice.BindGamepad(replayXRayAction, Enum.KeyCode.ButtonY)
+InputDevice.BindGamepad(replayRestartAction, Enum.KeyCode.ButtonR1)
+
 local slotKeyCodes: { Enum.KeyCode } = {
 	Enum.KeyCode.One,
 	Enum.KeyCode.Two,
@@ -509,8 +537,19 @@ local function updateKillcamBannerText(remainingOverride: number?)
 	end
 	local remaining = if remainingOverride ~= nil then remainingOverride else getRemainingFlags()
 	if remaining > 0 then
-		killcamLabel.Text =
-			string.format("KILLCAM: %s — Press [F] to FLAG (%d left)", activeKillcamSuspectName, remaining)
+		local device = InputDevice.GetDevice()
+		local flagPrompt = InputDevice.GetPrompt("Flag")
+		if device == "Touch" then
+			killcamLabel.Text =
+				string.format("KILLCAM: %s — Tap %s (%d left)", activeKillcamSuspectName, flagPrompt, remaining)
+		else
+			killcamLabel.Text = string.format(
+				"KILLCAM: %s — Press [%s] to FLAG (%d left)",
+				activeKillcamSuspectName,
+				flagPrompt,
+				remaining
+			)
+		end
 	else
 		killcamLabel.Text = "KILLCAM: " .. activeKillcamSuspectName .. " — No flags left"
 	end
@@ -518,17 +557,57 @@ end
 
 local function refreshRemainingFlagsUI(remainingOverride: number?, refreshKillcam: boolean?)
 	local remaining = if remainingOverride ~= nil then remainingOverride else getRemainingFlags()
+	local device = InputDevice.GetDevice()
+	local flagPrompt = InputDevice.GetPrompt("Flag")
+	local closePrompt = InputDevice.GetPrompt("Close")
+
 	if remaining > 0 then
-		flagHint.Text = string.format("[F] FLAG SUSPECT (%d LEFT)", remaining)
+		if device == "Touch" then
+			flagHint.Text = string.format("%s SUSPECT (%d LEFT)", flagPrompt, remaining)
+		else
+			flagHint.Text = string.format("[%s] FLAG SUSPECT (%d LEFT)", flagPrompt, remaining)
+		end
 		flagHint.TextColor3 = UITheme.Colors.TextPrimary
 	else
-		flagHint.Text = "[F] NO FLAGS LEFT"
+		if device == "Touch" then
+			flagHint.Text = "NO FLAGS LEFT"
+		else
+			flagHint.Text = string.format("[%s] NO FLAGS LEFT", flagPrompt)
+		end
 		flagHint.TextColor3 = UITheme.Colors.TextMuted
 	end
-	flagMenuSubtitle.Text = string.format("Flags left: %d  |  [1]-[9] or click  |  [F]/[Esc] close", remaining)
+
+	if device == "Touch" then
+		flagMenuSubtitle.Text = string.format("Flags left: %d  |  Tap suspect  |  [%s]", remaining, closePrompt)
+	elseif device == "Gamepad" then
+		flagMenuSubtitle.Text =
+			string.format("Flags left: %d  |  Select suspect  |  [%s]/[%s] close", remaining, flagPrompt, closePrompt)
+	else
+		flagMenuSubtitle.Text =
+			string.format("Flags left: %d  |  [1]-[9] or click  |  [%s]/[%s] close", remaining, flagPrompt, closePrompt)
+	end
+
 	if refreshKillcam ~= false and killcamActive then
 		updateKillcamBannerText(remaining)
 	end
+end
+
+local function updateDevicePrompts()
+	local device = InputDevice.GetDevice()
+	local closePrompt = InputDevice.GetPrompt("Close")
+	closeMenuButton.Text = if device == "Touch" then closePrompt else string.format("CLOSE [%s]", closePrompt)
+
+	local slowMoPrompt = InputDevice.GetPrompt("SlowMo")
+	local xrayPrompt = InputDevice.GetPrompt("XRay")
+	local restartPrompt = InputDevice.GetPrompt("Restart")
+	slowMoButton.Text = if device == "Touch"
+		then string.format("SLOW-MO %s", slowMoPrompt)
+		else string.format("[%s] SLOW-MO 0.5x", slowMoPrompt)
+	xrayButton.Text = if device == "Touch" then xrayPrompt else string.format("[%s] X-RAY", xrayPrompt)
+	restartButton.Text = if device == "Touch" then restartPrompt else string.format("[%s] RESTART", restartPrompt)
+
+	touchFlagButton.Visible = (device == "Touch") and (roundState:GetAttribute("Phase") == "Firefight")
+	refreshRemainingFlagsUI()
 end
 
 local function showToast(message: string, isPositive: boolean)
@@ -554,6 +633,23 @@ local function restoreCustomCamera()
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if humanoid then
 		camera.CameraSubject = humanoid
+	end
+end
+
+local function focusFlagMenuDefault()
+	for i = 1, 9 do
+		if slotButtons[i].Visible then
+			GuiService.SelectedObject = slotButtons[i]
+			return
+		end
+	end
+	GuiService.SelectedObject = closeMenuButton
+end
+
+local function clearFlagMenuSelection()
+	local selected = GuiService.SelectedObject
+	if selected and selected:IsDescendantOf(flagMenuPanel) then
+		GuiService.SelectedObject = nil
 	end
 end
 
@@ -587,6 +683,17 @@ local function refreshFlagMenuList()
 			btn.Visible = false
 		end
 	end
+
+	if flagMenuOpen and InputDevice.GetDevice() == "Gamepad" then
+		local selected = GuiService.SelectedObject
+		if
+			not selected
+			or not selected:IsDescendantOf(flagMenuPanel)
+			or (selected:IsA("GuiObject") and not selected.Visible)
+		then
+			focusFlagMenuDefault()
+		end
+	end
 end
 
 local function setFlagMenuOpen(open: boolean)
@@ -600,6 +707,11 @@ local function setFlagMenuOpen(open: boolean)
 	if open then
 		refreshRemainingFlagsUI(nil, false)
 		refreshFlagMenuList()
+		if InputDevice.GetDevice() == "Gamepad" then
+			focusFlagMenuDefault()
+		end
+	else
+		clearFlagMenuSelection()
 	end
 end
 
@@ -876,32 +988,34 @@ local function playBanEffect(effectStyle: CosmeticsConfig.BanEffectStyle)
 			{ Size = Vector3.new(14, 14, 14), Transparency = 1 }
 		):Play()
 
-		banFlashToken += 1
-		local token = banFlashToken
-		banFlashFrame.BackgroundColor3 = effectStyle.primaryColor
-		banFlashFrame.BackgroundTransparency = 0.65
-		banFlashStroke.Color = effectStyle.secondaryColor
-		banFlashStroke.Transparency = 0.2
-		banFlashFrame.Visible = true
+		if player:GetAttribute("SettingReducedMotion") ~= true then
+			banFlashToken += 1
+			local token = banFlashToken
+			banFlashFrame.BackgroundColor3 = effectStyle.primaryColor
+			banFlashFrame.BackgroundTransparency = 0.65
+			banFlashStroke.Color = effectStyle.secondaryColor
+			banFlashStroke.Transparency = 0.2
+			banFlashFrame.Visible = true
 
-		local overlayTween = TweenService:Create(
-			banFlashFrame,
-			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ BackgroundTransparency = 1 }
-		)
-		TweenService:Create(
-			banFlashStroke,
-			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Transparency = 1 }
-		):Play()
-		overlayTween.Completed:Connect(function()
-			if banFlashToken == token then
-				banFlashFrame.Visible = false
-				banFlashFrame.BackgroundTransparency = 1
-				banFlashStroke.Transparency = 1
-			end
-		end)
-		overlayTween:Play()
+			local overlayTween = TweenService:Create(
+				banFlashFrame,
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ BackgroundTransparency = 1 }
+			)
+			TweenService:Create(
+				banFlashStroke,
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Transparency = 1 }
+			):Play()
+			overlayTween.Completed:Connect(function()
+				if banFlashToken == token then
+					banFlashFrame.Visible = false
+					banFlashFrame.BackgroundTransparency = 1
+					banFlashStroke.Transparency = 1
+				end
+			end)
+			overlayTween:Play()
+		end
 	elseif effectKind == "confetti" then
 		local palette: { Color3 } = {
 			effectStyle.primaryColor,
@@ -1541,10 +1655,7 @@ local function updateTribunalVotesText()
 end
 
 -- Input Handlers
-flagAction.Pressed:Connect(function()
-	if UserInputService:GetFocusedTextBox() then
-		return
-	end
+local function triggerFlagInput()
 	if roundState:GetAttribute("Phase") ~= "Firefight" then
 		return
 	end
@@ -1555,6 +1666,17 @@ flagAction.Pressed:Connect(function()
 	else
 		setFlagMenuOpen(not flagMenuOpen)
 	end
+end
+
+flagAction.Pressed:Connect(function()
+	if UserInputService:GetFocusedTextBox() then
+		return
+	end
+	triggerFlagInput()
+end)
+
+touchFlagButton.Activated:Connect(function()
+	triggerFlagInput()
 end)
 
 confirmFlagAction.Pressed:Connect(function()
@@ -1740,22 +1862,27 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 			then readNonNegInt(payload.requiredBanVotes, 0)
 			else readNonNegInt(roundState:GetAttribute("RequiredBanVotes"), 0)
 
+		local outcomeBadge: string
 		if outcome == "EXPOSED" then
+			outcomeBadge = "[X] EXPOSED"
 			tribunalStroke.Color = Color3.fromRGB(245, 72, 82)
 			tribunalTitleLabel.TextColor3 = Color3.fromRGB(255, 108, 118)
 		elseif outcome == "SKILL ISSUE" then
+			outcomeBadge = "[★] SKILL ISSUE"
 			tribunalStroke.Color = Color3.fromRGB(255, 168, 68)
 			tribunalTitleLabel.TextColor3 = Color3.fromRGB(255, 194, 112)
 		elseif outcome == "UNDETECTED" then
+			outcomeBadge = "[?] UNDETECTED"
 			tribunalStroke.Color = Color3.fromRGB(214, 92, 245)
 			tribunalTitleLabel.TextColor3 = Color3.fromRGB(234, 148, 255)
 		else
+			outcomeBadge = "[✓] LEGIT"
 			tribunalStroke.Color = Color3.fromRGB(92, 232, 138)
 			tribunalTitleLabel.TextColor3 = Color3.fromRGB(132, 248, 168)
 		end
 
 		local truthText = if wasCheating then "WAS CHEATING" else "WAS LEGIT"
-		tribunalTitleLabel.Text = string.format("VERDICT: %s (%s — %s)", outcome, currentAccusedName, truthText)
+		tribunalTitleLabel.Text = string.format("VERDICT: %s (%s — %s)", outcomeBadge, currentAccusedName, truthText)
 		tribunalSubLabel.Text = string.format("Final — BAN: %d/%d  |  LEGIT: %d", banVotes, requiredBan, legitVotes)
 		tribunalBanner.Visible = true
 
@@ -1781,6 +1908,7 @@ local function updatePhase()
 
 	tribunalContext.Enabled = inFirefight
 	flagHint.Visible = inFirefight and not killcamActive
+	touchFlagButton.Visible = (InputDevice.GetDevice() == "Touch") and inFirefight
 
 	if not inFirefight then
 		setFlagMenuOpen(false)
@@ -1906,5 +2034,9 @@ if player.Character then
 	watchCharacter(player.Character)
 end
 
-refreshRemainingFlagsUI(nil, false)
+InputDevice.OnDeviceChanged(function()
+	updateDevicePrompts()
+end)
+
+updateDevicePrompts()
 updatePhase()

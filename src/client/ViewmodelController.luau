@@ -77,6 +77,7 @@ local reloadBlend = 0
 local fovPunch = 0
 local rollPunchRad = 0
 local rollSign = 1
+local reducedMotionActive = false
 
 local muzzleFlashTimer = 0
 local muzzleFlashPending = false
@@ -516,10 +517,16 @@ function ViewmodelController.TriggerHitPunch(isHeadshot: boolean)
 end
 
 function ViewmodelController.GetFovPunch(): number
+	if reducedMotionActive then
+		return 0
+	end
 	return fovPunch
 end
 
 function ViewmodelController.GetRollPunch(): number
+	if reducedMotionActive then
+		return 0
+	end
 	return rollPunchRad
 end
 
@@ -529,10 +536,13 @@ function ViewmodelController.Update(
 	isVisible: boolean,
 	weaponKey: string,
 	horizontalSpeed: number,
-	isReloading: boolean
+	isReloading: boolean,
+	reducedMotion: boolean?
 )
 	local clampedDt = if isFinite(dt) then math.clamp(dt, 0, 0.1) else 0
 	local safeSpeed = if isFinite(horizontalSpeed) then math.clamp(horizontalSpeed, 0, 48) else 0
+	local reduced = reducedMotion == true
+	reducedMotionActive = reduced
 
 	-- Always decay kick/punch smoothly even when hidden so re-entry is crisp.
 	local recoilDecay = math.exp(-16 * clampedDt)
@@ -584,18 +594,19 @@ function ViewmodelController.Update(
 	bobPhase += clampedDt * (5.2 + moveFactor * 5.8)
 	breathPhase += clampedDt * 1.9
 
-	local bobX = math.cos(bobPhase * 0.5) * 0.032 * moveFactor
-	local bobY = math.abs(math.sin(bobPhase * 0.5)) * 0.038 * moveFactor
-	local breathY = math.sin(breathPhase) * 0.011 * (1 - math.min(1, moveFactor * 0.6))
-	local breathX = math.cos(breathPhase * 0.5) * 0.008 * (1 - math.min(1, moveFactor * 0.6))
+	local motionScale = if reduced then 0.35 else 1
+	local bobX = math.cos(bobPhase * 0.5) * 0.032 * moveFactor * motionScale
+	local bobY = math.abs(math.sin(bobPhase * 0.5)) * 0.038 * moveFactor * motionScale
+	local breathY = math.sin(breathPhase) * 0.011 * (1 - math.min(1, moveFactor * 0.6)) * motionScale
+	local breathX = math.cos(breathPhase * 0.5) * 0.008 * (1 - math.min(1, moveFactor * 0.6)) * motionScale
 
 	-- Reload dip animation (-0.38 Y drop + -28 deg roll)
 	local reloadDropY = -0.38 * reloadBlend
 	local reloadRollRad = math.rad(-28) * reloadBlend
 
 	local spec = KICK_SPECS[key] or DEFAULT_KICK_SPEC
-	local animOffset = CFrame.new(bobX + breathX, -bobY + breathY + reloadDropY, recoilZ)
-		* CFrame.Angles(recoilPitchRad, 0, reloadRollRad)
+	local animOffset = CFrame.new(bobX + breathX, -bobY + breathY + reloadDropY, recoilZ * motionScale)
+		* CFrame.Angles(recoilPitchRad * motionScale, 0, reloadRollRad)
 	local rootCFrame = camera.CFrame * spec.baseOffset * animOffset
 
 	for _, entry in activeParts do

@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Colors = UITheme.Colors
 local Fonts = UITheme.Fonts
@@ -561,6 +562,19 @@ toggleAction.Parent = scoreboardContext
 local tabBinding = Instance.new("InputBinding")
 tabBinding.KeyCode = Enum.KeyCode.Tab
 tabBinding.Parent = toggleAction
+
+InputDevice.BindGamepad(toggleAction, Enum.KeyCode.ButtonSelect)
+
+local function updateHint()
+	local device = InputDevice.GetDevice()
+	local prompt = InputDevice.GetPrompt("Scoreboard")
+	hintLabel.Text = if device == "Touch" then prompt else string.format("HOLD [%s]", prompt)
+end
+
+updateHint()
+InputDevice.OnDeviceChanged(function()
+	updateHint()
+end)
 
 toggleAction.Pressed:Connect(function()
 	if UserInputService:GetFocusedTextBox() ~= nil then

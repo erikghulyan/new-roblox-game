@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
+local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local ViewmodelController = require(script.Parent.ViewmodelController)
@@ -191,6 +192,55 @@ UITheme.CreateLabel({
 	size = UDim2.fromScale(1, 1),
 })
 
+-- Responsive Touch Combat Controls
+local touchControls = Instance.new("Frame")
+touchControls.Name = "TouchControls"
+touchControls.AnchorPoint = Vector2.new(1, 1)
+touchControls.Position = UDim2.new(1, -24, 1, -168)
+touchControls.Size = UDim2.fromOffset(146, 80)
+touchControls.BackgroundTransparency = 1
+touchControls.BorderSizePixel = 0
+touchControls.Visible = false
+touchControls.Parent = gui
+
+local touchReloadButton = Instance.new("TextButton")
+touchReloadButton.Name = "TouchReloadButton"
+touchReloadButton.AnchorPoint = Vector2.new(0, 0.5)
+touchReloadButton.Position = UDim2.fromScale(0, 0.5)
+touchReloadButton.Size = UDim2.fromOffset(56, 56)
+touchReloadButton.BackgroundColor3 = UITheme.Colors.BgPrimary
+touchReloadButton.BackgroundTransparency = 0.14
+touchReloadButton.BorderSizePixel = 0
+touchReloadButton.Font = UITheme.Fonts.Heading
+touchReloadButton.Text = "RLD"
+touchReloadButton.TextSize = 14
+touchReloadButton.TextColor3 = UITheme.Colors.AccentGold
+touchReloadButton.AutoButtonColor = true
+touchReloadButton.Selectable = false
+touchReloadButton.Active = true
+touchReloadButton.Parent = touchControls
+UITheme.ApplyCorner(touchReloadButton, 28)
+UITheme.ApplyStroke(touchReloadButton, UITheme.Colors.AccentGold, 1.5, 0.25)
+
+local touchFireButton = Instance.new("TextButton")
+touchFireButton.Name = "TouchFireButton"
+touchFireButton.AnchorPoint = Vector2.new(1, 0.5)
+touchFireButton.Position = UDim2.fromScale(1, 0.5)
+touchFireButton.Size = UDim2.fromOffset(76, 76)
+touchFireButton.BackgroundColor3 = UITheme.Colors.AccentRed
+touchFireButton.BackgroundTransparency = 0.22
+touchFireButton.BorderSizePixel = 0
+touchFireButton.Font = UITheme.Fonts.Heading
+touchFireButton.Text = "FIRE"
+touchFireButton.TextSize = 16
+touchFireButton.TextColor3 = UITheme.Colors.TextPrimary
+touchFireButton.AutoButtonColor = false
+touchFireButton.Selectable = false
+touchFireButton.Active = true
+touchFireButton.Parent = touchControls
+UITheme.ApplyCorner(touchFireButton, 38)
+UITheme.ApplyStroke(touchFireButton, UITheme.Colors.TextPrimary, 1.5, 0.25)
+
 local reloadStartedAt = 0
 local reloadDuration = 0
 local wasReloading = false
@@ -223,7 +273,16 @@ local function updateAmmo()
 
 	weaponLabel.Text = weapon.displayName
 	weaponLabel.TextColor3 = UITheme.Colors.TextSecondary
-	reloadLabel.Text = if reloading then "RELOADING..." elseif count == 0 then "R  RELOAD REQUIRED" else "R  RELOAD"
+	local reloadPrompt = InputDevice.GetPrompt("Reload")
+	if reloading then
+		reloadLabel.Text = "RELOADING..."
+	elseif count == 0 then
+		reloadLabel.Text = if reloadPrompt == "RELOAD"
+			then "RELOAD REQUIRED"
+			else string.format("%s  RELOAD REQUIRED", reloadPrompt)
+	else
+		reloadLabel.Text = if reloadPrompt == "RELOAD" then "RELOAD" else string.format("%s  RELOAD", reloadPrompt)
+	end
 	reloadLabel.TextColor3 = if reloading or count == 0 then UITheme.Colors.AccentGold else UITheme.Colors.TextSecondary
 end
 
@@ -391,10 +450,28 @@ end
 
 local fireAction = action("Fire", Enum.KeyCode.MouseLeftButton)
 local reloadAction = action("Reload", Enum.KeyCode.R)
+InputDevice.BindGamepad(fireAction, Enum.KeyCode.ButtonR2)
+InputDevice.BindGamepad(reloadAction, Enum.KeyCode.ButtonX)
 local originalMinZoom = player.CameraMinZoomDistance
 local originalMaxZoom = player.CameraMaxZoomDistance
 local nextShot = 0
 local combat = false
+local touchFiring = false
+local activeTouchInput: InputObject? = nil
+
+local function clearTouchFire()
+	touchFiring = false
+	activeTouchInput = nil
+	touchFireButton.BackgroundTransparency = 0.22
+end
+
+local function updateTouchControlsVisibility()
+	local visible = combat and InputDevice.GetDevice() == "Touch"
+	touchControls.Visible = visible
+	if not visible then
+		clearTouchFire()
+	end
+end
 
 local targetRecoilRad = 0
 local appliedRecoilRad = 0
@@ -434,8 +511,42 @@ local function shoot()
 end
 
 fireAction.Pressed:Connect(shoot)
+touchFireButton.InputBegan:Connect(function(input: InputObject)
+	if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+		return
+	end
+	if not combat or not isAlive() or UserInputService:GetFocusedTextBox() then
+		clearTouchFire()
+		return
+	end
+	activeTouchInput = input
+	touchFiring = true
+	touchFireButton.BackgroundTransparency = 0.05
+	shoot()
+end)
+touchFireButton.InputEnded:Connect(function(input: InputObject)
+	if activeTouchInput ~= nil and input == activeTouchInput then
+		clearTouchFire()
+	end
+end)
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if activeTouchInput ~= nil and input == activeTouchInput then
+		clearTouchFire()
+	end
+end)
+touchReloadButton.Activated:Connect(function()
+	if combat and isAlive() and not UserInputService:GetFocusedTextBox() then
+		reload:FireServer()
+	end
+end)
 RunService.Heartbeat:Connect(function()
-	if combat and fireAction:GetState() == true and getCurrentWeapon().automatic then
+	if not combat or not isAlive() then
+		if touchFiring then
+			clearTouchFire()
+		end
+		return
+	end
+	if (fireAction:GetState() == true or touchFiring) and getCurrentWeapon().automatic then
 		shoot()
 	end
 end)
@@ -597,7 +708,9 @@ local function onRenderStep(dt: number)
 	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
 	local killcamActive = player:GetAttribute("KillcamActive") == true
 	local flagMenuOpen = player:GetAttribute("FlagMenuOpen") == true
+	local anyMenuOpen = player:GetAttribute("AnyMenuOpen") == true
 	local isReloading = player:GetAttribute("WeaponReloading") == true
+	local reducedMotion = player:GetAttribute("SettingReducedMotion") == true
 	local camera = Workspace.CurrentCamera
 	local alive = isAlive()
 
@@ -653,14 +766,15 @@ local function onRenderStep(dt: number)
 	local vmVisible = inFirefight
 		and not killcamActive
 		and not flagMenuOpen
+		and not anyMenuOpen
 		and alive
 		and camera ~= nil
 		and camera.CameraType == Enum.CameraType.Custom
-	ViewmodelController.Update(dt, camera, vmVisible, weapon.id, horizontalSpeed, isReloading)
+	ViewmodelController.Update(dt, camera, vmVisible, weapon.id, horizontalSpeed, isReloading, reducedMotion)
 
 	local baseFov = getBaseCameraFov()
 	if inFirefight and not killcamActive and camera and camera.CameraType == Enum.CameraType.Custom then
-		camera.FieldOfView = baseFov + ViewmodelController.GetFovPunch()
+		camera.FieldOfView = if reducedMotion then baseFov else baseFov + ViewmodelController.GetFovPunch()
 		wasApplyingFov = true
 	elseif wasApplyingFov then
 		if camera and camera.CameraType == Enum.CameraType.Custom then
@@ -703,16 +817,19 @@ local function updateState()
 	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
 	local killcamActive = player:GetAttribute("KillcamActive") == true
 	local flagMenuOpen = player:GetAttribute("FlagMenuOpen") == true
+	local anyMenuOpen = player:GetAttribute("AnyMenuOpen") == true
 	local tribunalReplayActive = player:GetAttribute("TribunalReplayActive") == true
 
-	combat = inFirefight and not killcamActive and not flagMenuOpen
+	combat = inFirefight and not killcamActive and not flagMenuOpen and not anyMenuOpen
 	context.Enabled = combat
 	gui.Enabled = inFirefight and not killcamActive
 	killFeedGui.Enabled = inFirefight
 	updateSpawnShield()
+	updateTouchControlsVisibility()
 
 	if not combat or not inFirefight or killcamActive then
 		nextShot = 0
+		clearTouchFire()
 		resetRecoil()
 	end
 
@@ -733,7 +850,7 @@ local function updateState()
 			player.CameraMinZoomDistance = originalMinZoom
 			player.CameraMaxZoomDistance = originalMaxZoom
 			player.CameraMode = Enum.CameraMode.LockFirstPerson
-			UserInputService.MouseIconEnabled = flagMenuOpen
+			UserInputService.MouseIconEnabled = flagMenuOpen or anyMenuOpen
 			if camera then
 				camera.CameraType = Enum.CameraType.Custom
 				local character = player.Character
@@ -763,10 +880,12 @@ local function updateState()
 end
 
 local function watchCharacter(character: Model)
+	clearTouchFire()
 	resetRecoil()
 	local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
 	if humanoid and humanoid:IsA("Humanoid") then
 		humanoid.Died:Connect(function()
+			clearTouchFire()
 			resetRecoil()
 		end)
 	end
@@ -779,8 +898,13 @@ player:GetAttributeChangedSignal("WeaponReloading"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("SpawnProtected"):Connect(updateSpawnShield)
 player:GetAttributeChangedSignal("KillcamActive"):Connect(updateState)
 player:GetAttributeChangedSignal("FlagMenuOpen"):Connect(updateState)
+player:GetAttributeChangedSignal("AnyMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("TribunalReplayActive"):Connect(updateState)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updateState)
+InputDevice.OnDeviceChanged(function()
+	updateAmmo()
+	updateTouchControlsVisibility()
+end)
 player.CharacterAdded:Connect(function(character: Model)
 	watchCharacter(character)
 	task.defer(updateState)

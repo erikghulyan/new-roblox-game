@@ -1,10 +1,12 @@
 --!strict
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
+local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local WeaponConfig = require(ReplicatedStorage.Shared.WeaponConfig)
 type WeaponId = WeaponConfig.WeaponId
@@ -73,6 +75,15 @@ toggleButton.TextColor3 = Colors.AccentGold
 toggleButton.Modal = true
 toggleButton.Visible = false
 toggleButton.Parent = gui
+
+local function updateToggleText()
+	if InputDevice.GetDevice() == "Touch" then
+		toggleButton.Text = "BUY MENU"
+	else
+		toggleButton.Text = string.format("[%s] BUY MENU", InputDevice.GetPrompt("Buy"))
+	end
+end
+updateToggleText()
 
 UITheme.ApplyCorner(toggleButton, Radii.Sm)
 UITheme.ApplyStroke(toggleButton, Colors.Border)
@@ -392,6 +403,7 @@ local function createAction(parent: InputContext, name: string, keyCode: Enum.Ke
 end
 
 local toggleAction = createAction(buyToggleContext, "ToggleBuyMenu", Enum.KeyCode.B)
+InputDevice.BindGamepad(toggleAction, Enum.KeyCode.ButtonY)
 
 local buyMenuOpenContext = Instance.new("InputContext")
 buyMenuOpenContext.Name = "BuyMenuOpenContext"
@@ -401,6 +413,7 @@ buyMenuOpenContext.Enabled = false
 buyMenuOpenContext.Parent = playerScripts
 
 local closeAction = createAction(buyMenuOpenContext, "CloseBuyMenu", Enum.KeyCode.Escape)
+InputDevice.BindGamepad(closeAction, Enum.KeyCode.ButtonB)
 local quickBuyKeys: { Enum.KeyCode } = {
 	Enum.KeyCode.One,
 	Enum.KeyCode.Two,
@@ -499,6 +512,27 @@ playerGui.ChildAdded:Connect(function(child: Instance)
 	end
 end)
 
+local OTHER_MENUS: { { guiName: string, panelName: string } } = {
+	{ guiName = "SettingsMenu", panelName = "SettingsPanel" },
+	{ guiName = "CosmeticShop", panelName = "CosmeticShopPanel" },
+	{ guiName = "FakeExecutor", panelName = "ExecutorPanel" },
+}
+
+local function syncAnyMenuOpen()
+	local anyVisible = panel.Visible
+	if not anyVisible then
+		for _, spec in OTHER_MENUS do
+			local otherGui = playerGui:FindFirstChild(spec.guiName)
+			local otherPanel = if otherGui then otherGui:FindFirstChild(spec.panelName) else nil
+			if otherPanel and otherPanel:IsA("GuiObject") and otherPanel.Visible then
+				anyVisible = true
+				break
+			end
+		end
+	end
+	player:SetAttribute("AnyMenuOpen", anyVisible)
+end
+
 panel:GetPropertyChangedSignal("Visible"):Connect(function()
 	local inPrep = roundState:GetAttribute("Phase") == "Prep"
 	if panel.Visible and not inPrep then
@@ -511,8 +545,27 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 		if execPanel and execPanel:IsA("GuiObject") and execPanel.Visible then
 			execPanel.Visible = false
 		end
+		if InputDevice.GetDevice() == "Gamepad" then
+			local firstOrder = WeaponConfig.Order[1]
+			local firstRow = if firstOrder then rowWidgets[firstOrder] else nil
+			GuiService.SelectedObject = if firstRow then firstRow.actionButton else closeButton
+		end
+	else
+		local selected = GuiService.SelectedObject
+		if selected and selected:IsDescendantOf(panel) then
+			GuiService.SelectedObject = nil
+		end
 	end
 	buyMenuOpenContext.Enabled = panel.Visible and inPrep
+	syncAnyMenuOpen()
+end)
+
+local disconnectDeviceChanged = InputDevice.OnDeviceChanged(function()
+	updateToggleText()
+end)
+
+gui.Destroying:Connect(function()
+	disconnectDeviceChanged()
 end)
 
 local function updatePhase()

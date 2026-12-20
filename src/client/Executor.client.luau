@@ -1,5 +1,6 @@
 --!strict
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -7,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 type Snapshot = CheatsConfig.Snapshot
 type CheatIntensity = CheatsConfig.CheatIntensity
 type ExecutorTheme = CosmeticsConfig.ExecutorTheme
@@ -23,6 +25,7 @@ type RowRefs = {
 }
 
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 local roundState = ReplicatedStorage:WaitForChild("RoundState")
 local remotes = ReplicatedStorage:WaitForChild("CheatRemotes")
 local purchase = remotes:WaitForChild("PurchaseCheat") :: RemoteFunction
@@ -182,10 +185,20 @@ local function button(parent: Instance, name: string, value: string): (TextButto
 	return item, stroke
 end
 
-local toggle, toggleStroke = button(gui, "ToggleExecutor", "[ EXECUTOR ]")
+local toggle, toggleStroke = button(gui, "ToggleExecutor", "[RSHIFT] EXECUTOR")
 toggle.AnchorPoint = Vector2.new(0, 0)
 toggle.Position = UDim2.fromOffset(12, 95)
 toggle.Size = UDim2.fromOffset(150, 34)
+toggle.TextSize = 13
+
+local function updateToggleText()
+	if InputDevice.GetDevice() == "Touch" then
+		toggle.Text = "EXECUTOR"
+	else
+		toggle.Text = string.format("[%s] EXECUTOR", InputDevice.GetPrompt("Executor"))
+	end
+end
+updateToggleText()
 
 local panel = Instance.new("Frame")
 panel.Name = "ExecutorPanel"
@@ -451,18 +464,76 @@ for index, cheat in CheatsConfig.Scripts do
 	end)
 end
 
+local OTHER_MENUS: { { guiName: string, panelName: string } } = {
+	{ guiName = "SettingsMenu", panelName = "SettingsPanel" },
+	{ guiName = "BuyMenu", panelName = "BuyMenuPanel" },
+	{ guiName = "CosmeticShop", panelName = "CosmeticShopPanel" },
+}
+
+local function syncAnyMenuOpen()
+	local anyVisible = panel.Visible
+	if not anyVisible then
+		for _, spec in OTHER_MENUS do
+			local otherGui = playerGui:FindFirstChild(spec.guiName)
+			local otherPanel = if otherGui then otherGui:FindFirstChild(spec.panelName) else nil
+			if otherPanel and otherPanel:IsA("GuiObject") and otherPanel.Visible then
+				anyVisible = true
+				break
+			end
+		end
+	end
+	player:SetAttribute("AnyMenuOpen", anyVisible)
+end
+
 local function togglePanel()
 	if roundState:GetAttribute("Phase") == "Prep" then
 		panel.Visible = not panel.Visible
 	end
 end
 
+panel:GetPropertyChangedSignal("Visible"):Connect(function()
+	if panel.Visible and roundState:GetAttribute("Phase") ~= "Prep" then
+		panel.Visible = false
+		return
+	end
+	if panel.Visible then
+		if InputDevice.GetDevice() == "Gamepad" then
+			local firstCheat = CheatsConfig.Scripts[1]
+			local firstRow = if firstCheat then rows[firstCheat.id] else nil
+			GuiService.SelectedObject = if firstRow then firstRow.inject else close
+		end
+	else
+		local selected = GuiService.SelectedObject
+		if selected and selected:IsDescendantOf(panel) then
+			GuiService.SelectedObject = nil
+		end
+	end
+	syncAnyMenuOpen()
+end)
+
 toggle.Activated:Connect(togglePanel)
 close.Activated:Connect(togglePanel)
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+	if UserInputService:GetFocusedTextBox() ~= nil then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.ButtonB then
+		if panel.Visible then
+			panel.Visible = false
+		end
+		return
+	end
+	if not processed and (input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.ButtonL1) then
 		togglePanel()
 	end
+end)
+
+local disconnectDeviceChanged = InputDevice.OnDeviceChanged(function()
+	updateToggleText()
+end)
+
+gui.Destroying:Connect(function()
+	disconnectDeviceChanged()
 end)
 
 local function updatePhase()
@@ -486,7 +557,7 @@ roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 player:GetAttributeChangedSignal(CosmeticsConfig.AttributeNames.executorTheme):Connect(applyTheme)
 applyTheme()
 updatePhase()
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
 
 local ok, result = pcall(function()
 	return getActive:InvokeServer()

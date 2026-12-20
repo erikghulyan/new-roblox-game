@@ -138,6 +138,18 @@ local function addPadLabel(pad: BasePart, text: string)
 	label.Parent = gui
 end
 
+local function ensurePadLabel(pad: BasePart, text: string)
+	local existingGui = pad:FindFirstChild("PadGui")
+	if existingGui and existingGui:IsA("SurfaceGui") then
+		local existingLabel = existingGui:FindFirstChild("Label")
+		if existingLabel and existingLabel:IsA("TextLabel") then
+			existingLabel.Text = text
+			return
+		end
+	end
+	addPadLabel(pad, text)
+end
+
 local function ensureBackdropLabel(backdrop: BasePart): TextLabel
 	local existingGui = backdrop:FindFirstChild("BackdropGui")
 	if existingGui and existingGui:IsA("SurfaceGui") then
@@ -198,6 +210,8 @@ local function ensureCourtroom(): CourtroomRefs
 			and banPad
 			and banPad:IsA("BasePart")
 		then
+			ensurePadLabel(legitPad, "[✓] LEGIT")
+			ensurePadLabel(banPad, "[X] BAN")
 			return {
 				model = existing,
 				podium = podium,
@@ -299,7 +313,7 @@ local function ensureCourtroom(): CourtroomRefs
 		Color3.fromRGB(46, 204, 113),
 		Enum.Material.Neon
 	)
-	addPadLabel(legitPad, "LEGIT")
+	addPadLabel(legitPad, "[✓] LEGIT")
 
 	local banPad = createPart(
 		model,
@@ -309,7 +323,7 @@ local function ensureCourtroom(): CourtroomRefs
 		Color3.fromRGB(231, 76, 60),
 		Enum.Material.Neon
 	)
-	addPadLabel(banPad, "BAN")
+	addPadLabel(banPad, "[X] BAN")
 
 	model.Parent = Workspace
 

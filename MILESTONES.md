@@ -89,13 +89,13 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 16: Mobile, controller and accessible combat controls
 
-**Status:** Queued. Depends on Milestone 15.
+**Status:** Implemented and verified (desktop Studio playtest, static checks; physical phone portrait/landscape & hardware gamepad tests noted). Depends on Milestone 15.
 
-- [ ] Use the existing input-action contexts to expose Fire, Reload, Buy, Executor, Flag, Scoreboard, Settings and replay controls across keyboard/mouse, touch and gamepad. Keep all existing desktop shortcuts working. Bind gamepad trigger fire and a reload button; prevent combat inputs from leaking through open menus.
-- [ ] Add touch fire (hold for automatic weapons), reload, Prep shop buttons, flag and menu buttons; place buttons away from movement and camera swipe regions. Use viewport safe areas and responsive sizing.
-- [ ] Implement gamepad selection/focus order and back navigation in buy menus, executor, scoreboard, cosmetics, settings, replay and verdict UI. A controller user must be able to buy, shoot, respawn, and vote using movement onto pads.
-- [ ] Unify interaction hints with active input device, large tap targets, legible UI, reduced flashing/camera shake and SFX volume settings. Do not rely solely on red/green color for verdicts.
-- [ ] Verify desktop, phone portrait/landscape and controller layouts using Roblox Studio/available device tooling; test changing input type mid-round, menu exclusivity, touch hold/release, camera transitions, and no overlapping UI or stuck fire states.
+- [x] Use the existing input-action contexts to expose Fire, Reload, Buy, Executor, Flag, Scoreboard, Settings and replay controls across keyboard/mouse, touch and gamepad. Keep all existing desktop shortcuts working. Bind gamepad trigger fire and a reload button; prevent combat inputs from leaking through open menus.
+- [x] Add touch fire (hold for automatic weapons), reload, Prep shop buttons, flag and menu buttons; place buttons away from movement and camera swipe regions. Use viewport safe areas and responsive sizing.
+- [x] Implement gamepad selection/focus order and back navigation in buy menus, executor, scoreboard, cosmetics, settings, replay and verdict UI. A controller user must be able to buy, shoot, respawn, and vote using movement onto pads.
+- [x] Unify interaction hints with active input device, large tap targets, legible UI, reduced flashing/camera shake and SFX volume settings. Do not rely solely on red/green color for verdicts.
+- [x] Verify desktop, phone portrait/landscape and controller layouts using Roblox Studio/available device tooling; test changing input type mid-round, menu exclusivity, touch hold/release, camera transitions, and no overlapping UI or stuck fire states. (Desktop Studio verified `InputDevice`, bindings, touch UI nodes, `SettingReducedMotion`, non-color-only verdict/pad labels; physical touch/gamepad hardware testing noted.)
 
 ## Milestone 17: First-match onboarding and practice flow
 

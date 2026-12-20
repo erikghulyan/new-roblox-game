@@ -1,11 +1,13 @@
 --!strict
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
+local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 local Colors = UITheme.Colors
@@ -32,9 +34,12 @@ local MIN_SFX_PERCENT = 0
 local MAX_SFX_PERCENT = 100
 local STEP_SFX_PERCENT = 10
 
+local DEFAULT_REDUCED_MOTION = false
+
 local currentSensitivity = DEFAULT_SENSITIVITY
 local currentFov = DEFAULT_FOV
 local currentSfxPercent = DEFAULT_SFX_PERCENT
+local currentReducedMotion = DEFAULT_REDUCED_MOTION
 
 local function isSettingsPhase(): boolean
 	local phase = roundState:GetAttribute("Phase")
@@ -65,10 +70,16 @@ local function applySfxVolume(percent: number)
 	player:SetAttribute("SettingSfxVolume", currentSfxPercent / 100)
 end
 
+local function applyReducedMotion(enabled: boolean)
+	currentReducedMotion = enabled == true
+	player:SetAttribute("SettingReducedMotion", currentReducedMotion)
+end
+
 -- Apply defaults immediately on startup so other scripts can read them right away.
 applySensitivity(DEFAULT_SENSITIVITY)
 applyFov(DEFAULT_FOV)
 applySfxVolume(DEFAULT_SFX_PERCENT)
+applyReducedMotion(DEFAULT_REDUCED_MOTION)
 
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	local camera = Workspace.CurrentCamera
@@ -92,7 +103,7 @@ toggleButton.BackgroundColor3 = Colors.BgPrimary
 toggleButton.BackgroundTransparency = 0.08
 toggleButton.BorderSizePixel = 0
 toggleButton.Font = Fonts.Heading
-toggleButton.TextSize = 14
+toggleButton.TextSize = 13
 toggleButton.TextColor3 = Colors.TextPrimary
 toggleButton.Modal = true
 toggleButton.Visible = false
@@ -100,11 +111,20 @@ toggleButton.Parent = gui
 UITheme.ApplyCorner(toggleButton, Radii.Sm)
 UITheme.ApplyStroke(toggleButton, Colors.Border, 1, 0)
 
+local function updateToggleText()
+	if InputDevice.GetDevice() == "Touch" then
+		toggleButton.Text = "SETTINGS"
+	else
+		toggleButton.Text = string.format("[%s] SETTINGS", InputDevice.GetPrompt("Settings"))
+	end
+end
+updateToggleText()
+
 local panel = Instance.new("Frame")
 panel.Name = "SettingsPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.52)
-panel.Size = UDim2.new(0.9, 0, 0, 320)
+panel.Size = UDim2.new(0.9, 0, 0, 390)
 panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.04
 panel.BorderSizePixel = 0
@@ -114,7 +134,7 @@ UITheme.ApplyCorner(panel, Radii.Md)
 UITheme.ApplyStroke(panel, Colors.Border, 1, 0)
 
 local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(440, 320)
+sizeConstraint.MaxSize = Vector2.new(440, 390)
 sizeConstraint.Parent = panel
 
 UITheme.CreateLabel({
@@ -131,7 +151,7 @@ UITheme.CreateLabel({
 UITheme.CreateLabel({
 	parent = panel,
 	name = "Subtitle",
-	text = "AIM, CAMERA & AUDIO PREFERENCES",
+	text = "AIM, CAMERA, AUDIO & ACCESSIBILITY",
 	font = Fonts.Body,
 	textSize = 11,
 	color = Colors.TextMuted,
@@ -194,7 +214,7 @@ local statusLabel = UITheme.CreateLabel({
 	font = Fonts.Body,
 	textSize = 12,
 	color = Colors.TextMuted,
-	position = UDim2.fromOffset(14, 274),
+	position = UDim2.fromOffset(14, 340),
 	size = UDim2.new(1, -184, 0, 28),
 })
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -428,11 +448,82 @@ createStepperRow(3, {
 	playPreview = true,
 })
 
+local reducedMotionRow = Instance.new("Frame")
+reducedMotionRow.Name = "ReducedMotionRow"
+reducedMotionRow.Position = UDim2.fromOffset(12, 70 + 3 * 66)
+reducedMotionRow.Size = UDim2.new(1, -24, 0, 58)
+reducedMotionRow.BackgroundColor3 = Colors.BgRowAlt
+reducedMotionRow.BorderSizePixel = 0
+reducedMotionRow.Parent = panel
+UITheme.ApplyCorner(reducedMotionRow, Radii.Sm)
+UITheme.ApplyStroke(reducedMotionRow, Colors.Border, 1, 0)
+
+UITheme.CreateLabel({
+	parent = reducedMotionRow,
+	name = "Label",
+	text = "REDUCED MOTION / FLASH",
+	font = Fonts.Heading,
+	textSize = 14,
+	color = Colors.TextPrimary,
+	position = UDim2.fromOffset(12, 10),
+	size = UDim2.new(1, -184, 0, 20),
+})
+
+local reducedMotionDesc = UITheme.CreateLabel({
+	parent = reducedMotionRow,
+	name = "Description",
+	text = "Minimizes hit flashes & screen shake",
+	font = Fonts.Regular,
+	textSize = 11,
+	color = Colors.TextMuted,
+	position = UDim2.fromOffset(12, 30),
+	size = UDim2.new(1, -184, 0, 16),
+})
+reducedMotionDesc.TextTruncate = Enum.TextTruncate.AtEnd
+
+local reducedMotionButton = Instance.new("TextButton")
+reducedMotionButton.Name = "ToggleReducedMotion"
+reducedMotionButton.AnchorPoint = Vector2.new(1, 0.5)
+reducedMotionButton.Position = UDim2.new(1, -12, 0.5, 0)
+reducedMotionButton.Size = UDim2.fromOffset(152, 34)
+reducedMotionButton.BorderSizePixel = 0
+reducedMotionButton.Font = Fonts.Heading
+reducedMotionButton.TextSize = 13
+reducedMotionButton.Modal = true
+reducedMotionButton.Parent = reducedMotionRow
+UITheme.ApplyCorner(reducedMotionButton, Radii.Sm)
+local reducedMotionStroke = UITheme.ApplyStroke(reducedMotionButton, Colors.BorderHighlight, 1, 0)
+
+local function refreshReducedMotionToggle()
+	if currentReducedMotion then
+		reducedMotionButton.Text = "ON"
+		reducedMotionButton.BackgroundColor3 = Colors.ButtonEquipped
+		reducedMotionButton.TextColor3 = Colors.AccentGreen
+		reducedMotionStroke.Color = Colors.AccentGreen
+	else
+		reducedMotionButton.Text = "OFF"
+		reducedMotionButton.BackgroundColor3 = Colors.ButtonDefault
+		reducedMotionButton.TextColor3 = Colors.TextSecondary
+		reducedMotionStroke.Color = Colors.BorderHighlight
+	end
+end
+
+reducedMotionButton.Activated:Connect(function()
+	applyReducedMotion(not currentReducedMotion)
+	refreshReducedMotionToggle()
+	if currentReducedMotion then
+		setStatus("Reduced motion / flash ON.", Colors.AccentGreen)
+	else
+		setStatus("Reduced motion / flash OFF.", Colors.TextMuted)
+	end
+	AudioHelper.Play("buy")
+end)
+
 local resetButton = Instance.new("TextButton")
 resetButton.Name = "ResetDefaults"
 resetButton.Text = "RESET DEFAULTS"
 resetButton.AnchorPoint = Vector2.new(1, 0)
-resetButton.Position = UDim2.new(1, -12, 0, 271)
+resetButton.Position = UDim2.new(1, -12, 0, 337)
 resetButton.Size = UDim2.fromOffset(152, 34)
 resetButton.BackgroundColor3 = Colors.ButtonDefault
 resetButton.BorderSizePixel = 0
@@ -448,7 +539,9 @@ resetButton.Activated:Connect(function()
 	applySensitivity(DEFAULT_SENSITIVITY)
 	applyFov(DEFAULT_FOV)
 	applySfxVolume(DEFAULT_SFX_PERCENT)
+	applyReducedMotion(DEFAULT_REDUCED_MOTION)
 	refreshSteppers()
+	refreshReducedMotionToggle()
 	setStatus("Defaults restored.", Colors.AccentGold)
 	AudioHelper.Play("buy")
 end)
@@ -474,6 +567,7 @@ toggleContext.Enabled = false
 toggleContext.Parent = playerScripts
 
 local toggleAction = createAction(toggleContext, "ToggleSettings", Enum.KeyCode.O)
+InputDevice.BindGamepad(toggleAction, Enum.KeyCode.DPadUp)
 
 local openContext = Instance.new("InputContext")
 openContext.Name = "SettingsOpenContext"
@@ -483,6 +577,7 @@ openContext.Enabled = false
 openContext.Parent = playerScripts
 
 local closeAction = createAction(openContext, "CloseSettings", Enum.KeyCode.Escape)
+InputDevice.BindGamepad(closeAction, Enum.KeyCode.ButtonB)
 
 type OtherPanelSpec = {
 	guiName: string,
@@ -501,6 +596,21 @@ type PanelWatch = {
 }
 
 local panelWatches: { [string]: PanelWatch } = {}
+
+local function syncAnyMenuOpen()
+	local anyVisible = panel.Visible
+	if not anyVisible then
+		for _, spec in OTHER_PANELS do
+			local otherGui = playerGui:FindFirstChild(spec.guiName)
+			local otherPanel = if otherGui then otherGui:FindFirstChild(spec.panelName) else nil
+			if otherPanel and otherPanel:IsA("GuiObject") and otherPanel.Visible then
+				anyVisible = true
+				break
+			end
+		end
+	end
+	player:SetAttribute("AnyMenuOpen", anyVisible)
+end
 
 local function watchOtherPanel(guiName: string, otherPanel: Instance)
 	if not otherPanel:IsA("GuiObject") then
@@ -522,7 +632,9 @@ local function watchOtherPanel(guiName: string, otherPanel: Instance)
 		if otherPanel.Visible and panel.Visible then
 			panel.Visible = false
 		end
+		syncAnyMenuOpen()
 	end)
+	syncAnyMenuOpen()
 end
 
 local function hookOtherGui(spec: OtherPanelSpec, otherGui: Instance)
@@ -582,10 +694,16 @@ local guiRemovedConn = playerGui.ChildRemoved:Connect(function(child: Instance)
 			watch.childConn:Disconnect()
 			watch.childConn = nil
 		end
+		syncAnyMenuOpen()
 	end
 end)
 
+local disconnectDeviceChanged = InputDevice.OnDeviceChanged(function()
+	updateToggleText()
+end)
+
 gui.Destroying:Connect(function()
+	disconnectDeviceChanged()
 	guiAddedConn:Disconnect()
 	guiRemovedConn:Disconnect()
 	for _, watch in panelWatches do
@@ -635,8 +753,17 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 	end
 	if panel.Visible then
 		closeOtherPanels()
+		if InputDevice.GetDevice() == "Gamepad" then
+			GuiService.SelectedObject = closeButton
+		end
+	else
+		local selected = GuiService.SelectedObject
+		if selected and selected:IsDescendantOf(panel) then
+			GuiService.SelectedObject = nil
+		end
 	end
 	openContext.Enabled = panel.Visible and allowed
+	syncAnyMenuOpen()
 end)
 
 local function updatePhase()
@@ -649,10 +776,12 @@ local function updatePhase()
 		panel.Visible = false
 		openContext.Enabled = false
 	end
+	syncAnyMenuOpen()
 end
 
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 
 refreshSteppers()
+refreshReducedMotionToggle()
 updatePhase()
 gui.Parent = playerGui
