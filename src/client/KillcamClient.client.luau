@@ -63,11 +63,20 @@ local currentTribunalStage: string = ""
 local currentAccusedUserId: number? = nil
 local currentAccusedName = ""
 local banFlashToken = 0
-local activeXRayHighlights: { [Instance]: Highlight } = {}
+type OpponentGhost = {
+	model: Model,
+	body: Part,
+	head: Part,
+	highlight: Highlight,
+}
+local activeOpponentGhosts: { [number]: OpponentGhost } = {}
+local ghostContainer: Folder? = nil
+local activeReplayEffects: { [Instance]: boolean } = {}
 local xrayEnabled = false
 local manualSlowMoOverride: boolean? = nil
 local manualXRayOverride: boolean? = nil
 local currentReplayPassIndex = 1
+local restartReplayRequested = false
 local fxRng = Random.new()
 
 -- HUD Construction
@@ -295,12 +304,70 @@ tribunalSubLabel.TextSize = 17
 tribunalSubLabel.Text = ""
 tribunalSubLabel.Parent = tribunalBanner
 
+-- Neutral Forensic Telemetry Strip (visible during both Killcam and Tribunal Replay)
+local telemetryStrip = Instance.new("Frame")
+telemetryStrip.Name = "TelemetryStrip"
+telemetryStrip.AnchorPoint = Vector2.new(0.5, 0)
+telemetryStrip.Position = UDim2.new(0.5, 0, 0, 196)
+telemetryStrip.Size = UDim2.fromOffset(552, 46)
+telemetryStrip.BackgroundColor3 = UITheme.Colors.BgPrimary
+telemetryStrip.BackgroundTransparency = 0.08
+telemetryStrip.BorderSizePixel = 0
+telemetryStrip.Visible = false
+telemetryStrip.Parent = gui
+makeCorner(telemetryStrip, UITheme.Radii.Md)
+makeStroke(telemetryStrip, UITheme.Colors.Border, 1.5, 0.25)
+
+local telemetryLabel = Instance.new("TextLabel")
+telemetryLabel.Name = "TelemetryLabel"
+telemetryLabel.Position = UDim2.fromOffset(12, 4)
+telemetryLabel.Size = UDim2.new(1, -24, 0, 18)
+telemetryLabel.BackgroundTransparency = 1
+telemetryLabel.Font = UITheme.Fonts.Mono
+telemetryLabel.TextColor3 = UITheme.Colors.TextPrimary
+telemetryLabel.TextSize = 13
+telemetryLabel.TextXAlignment = Enum.TextXAlignment.Center
+telemetryLabel.Text = "SPEED: 0.0 st/s  |  AIR: NO  |  SHOT DELTA: 0.0°"
+telemetryLabel.Parent = telemetryStrip
+
+local scrubTrack = Instance.new("Frame")
+scrubTrack.Name = "ScrubTrack"
+scrubTrack.Position = UDim2.fromOffset(12, 29)
+scrubTrack.Size = UDim2.new(1, -112, 0, 8)
+scrubTrack.BackgroundColor3 = UITheme.Colors.BgElevated
+scrubTrack.BorderSizePixel = 0
+scrubTrack.ClipsDescendants = true
+scrubTrack.Parent = telemetryStrip
+makeCorner(scrubTrack, 4)
+makeStroke(scrubTrack, UITheme.Colors.Border, 1, 0.35)
+
+local scrubFill = Instance.new("Frame")
+scrubFill.Name = "ScrubFill"
+scrubFill.Size = UDim2.fromScale(0, 1)
+scrubFill.BackgroundColor3 = UITheme.Colors.AccentBlue
+scrubFill.BorderSizePixel = 0
+scrubFill.Parent = scrubTrack
+makeCorner(scrubFill, 4)
+
+local scrubTimeLabel = Instance.new("TextLabel")
+scrubTimeLabel.Name = "ScrubTimeLabel"
+scrubTimeLabel.AnchorPoint = Vector2.new(1, 0.5)
+scrubTimeLabel.Position = UDim2.new(1, -12, 0, 33)
+scrubTimeLabel.Size = UDim2.fromOffset(82, 16)
+scrubTimeLabel.BackgroundTransparency = 1
+scrubTimeLabel.Font = UITheme.Fonts.Mono
+scrubTimeLabel.TextColor3 = UITheme.Colors.TextSecondary
+scrubTimeLabel.TextSize = 12
+scrubTimeLabel.TextXAlignment = Enum.TextXAlignment.Right
+scrubTimeLabel.Text = "0.0s / 0.0s"
+scrubTimeLabel.Parent = telemetryStrip
+
 -- Replay Controls Bar (visible only during Tribunal stage == "Replay")
 local replayControls = Instance.new("Frame")
 replayControls.Name = "ReplayControls"
 replayControls.AnchorPoint = Vector2.new(0.5, 0)
-replayControls.Position = UDim2.new(0.5, 0, 0, 198)
-replayControls.Size = UDim2.fromOffset(396, 40)
+replayControls.Position = UDim2.new(0.5, 0, 0, 248)
+replayControls.Size = UDim2.fromOffset(552, 40)
 replayControls.BackgroundColor3 = UITheme.Colors.BgPrimary
 replayControls.BackgroundTransparency = 0.1
 replayControls.BorderSizePixel = 0
@@ -318,7 +385,7 @@ replayControlsLayout.Parent = replayControls
 
 local slowMoButton = Instance.new("TextButton")
 slowMoButton.Name = "SlowMoButton"
-slowMoButton.Size = UDim2.fromOffset(186, 28)
+slowMoButton.Size = UDim2.fromOffset(180, 28)
 slowMoButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
 slowMoButton.BorderSizePixel = 0
 slowMoButton.Font = UITheme.Fonts.Heading
@@ -332,7 +399,7 @@ local slowMoStroke = makeStroke(slowMoButton, UITheme.Colors.Border, 1.5, 0.3)
 
 local xrayButton = Instance.new("TextButton")
 xrayButton.Name = "XRayButton"
-xrayButton.Size = UDim2.fromOffset(172, 28)
+xrayButton.Size = UDim2.fromOffset(162, 28)
 xrayButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
 xrayButton.BorderSizePixel = 0
 xrayButton.Font = UITheme.Fonts.Heading
@@ -343,6 +410,20 @@ xrayButton.AutoButtonColor = true
 xrayButton.Parent = replayControls
 makeCorner(xrayButton, UITheme.Radii.Sm)
 local xrayStroke = makeStroke(xrayButton, UITheme.Colors.Border, 1.5, 0.3)
+
+local restartButton = Instance.new("TextButton")
+restartButton.Name = "RestartButton"
+restartButton.Size = UDim2.fromOffset(162, 28)
+restartButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
+restartButton.BorderSizePixel = 0
+restartButton.Font = UITheme.Fonts.Heading
+restartButton.Text = "[3] RESTART"
+restartButton.TextColor3 = UITheme.Colors.TextSecondary
+restartButton.TextSize = 13
+restartButton.AutoButtonColor = true
+restartButton.Parent = replayControls
+makeCorner(restartButton, UITheme.Radii.Sm)
+makeStroke(restartButton, UITheme.Colors.Border, 1.5, 0.3)
 
 gui.Parent = playerGui
 
@@ -384,6 +465,7 @@ local confirmFlagAction = createKeyAction(menuContext, "ConfirmFlag", Enum.KeyCo
 local closeMenuAction = createKeyAction(menuContext, "CloseMenu", Enum.KeyCode.Escape)
 local replaySlowMoAction = createKeyAction(replayInputContext, "SlowMoToggle", Enum.KeyCode.One)
 local replayXRayAction = createKeyAction(replayInputContext, "XRayToggle", Enum.KeyCode.Two)
+local replayRestartAction = createKeyAction(replayInputContext, "RestartClip", Enum.KeyCode.Three)
 
 local slotKeyCodes: { Enum.KeyCode } = {
 	Enum.KeyCode.One,
@@ -562,6 +644,17 @@ local function submitFlag(targetUserId: number, targetName: string)
 	end)
 end
 
+local function isFiniteNumber(value: unknown): boolean
+	return typeof(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function readFiniteNumber(value: unknown, fallback: number): number
+	if not isFiniteNumber(value) then
+		return fallback
+	end
+	return value :: number
+end
+
 local function safeVector3Finite(vec: Vector3): boolean
 	return vec.X == vec.X
 		and vec.Y == vec.Y
@@ -571,18 +664,98 @@ local function safeVector3Finite(vec: Vector3): boolean
 		and math.abs(vec.Z) < math.huge
 end
 
-local function safeLookVector(vec: Vector3): Vector3
-	if not safeVector3Finite(vec) or vec.Magnitude < 1e-4 then
+local function readVector3(value: unknown): Vector3?
+	if typeof(value) ~= "Vector3" or not safeVector3Finite(value) then
+		return nil
+	end
+	return value
+end
+
+local function safeLookVector(vec: unknown): Vector3
+	local validVec = readVector3(vec)
+	if not validVec or validVec.Magnitude < 1e-4 then
 		return Vector3.new(0, 0, -1)
 	end
-	return vec.Unit
+	return validVec.Unit
+end
+
+local function trackReplayEffect(part: Instance, lifetime: number)
+	activeReplayEffects[part] = true
+	task.delay(lifetime, function()
+		activeReplayEffects[part] = nil
+		if part.Parent ~= nil then
+			part:Destroy()
+		end
+	end)
+end
+
+local function clearReplayEffects()
+	for part in activeReplayEffects do
+		if part.Parent ~= nil then
+			part:Destroy()
+		end
+	end
+	table.clear(activeReplayEffects)
+end
+
+local function updateTelemetryStrip(
+	mode: "Killcam" | "Tribunal",
+	speed: number,
+	airborne: boolean,
+	shotDelta: number,
+	elapsed: number,
+	duration: number
+)
+	telemetryStrip.Position = if mode == "Killcam" then UDim2.new(0.5, 0, 0, 158) else UDim2.new(0.5, 0, 0, 196)
+	local safeSpeed = math.max(0, readFiniteNumber(speed, 0))
+	local safeShotDelta = math.max(0, readFiniteNumber(shotDelta, 0))
+	local safeDuration = math.max(0, readFiniteNumber(duration, 0))
+	local safeElapsed = if safeDuration > 0 then math.clamp(readFiniteNumber(elapsed, 0), 0, safeDuration) else 0
+	local ratio = if safeDuration > 0 then math.clamp(safeElapsed / safeDuration, 0, 1) else 1
+
+	telemetryLabel.Text = string.format(
+		"SPEED: %.1f st/s  |  AIR: %s  |  SHOT DELTA: %.1f°",
+		safeSpeed,
+		if airborne then "YES" else "NO",
+		safeShotDelta
+	)
+	scrubFill.Size = UDim2.fromScale(ratio, 1)
+	scrubTimeLabel.Text = string.format("%.1fs / %.1fs", safeElapsed, safeDuration)
+	telemetryStrip.Visible = true
+end
+
+local function hideTelemetryStrip()
+	telemetryStrip.Visible = false
+	scrubFill.Size = UDim2.fromScale(0, 1)
+	scrubTimeLabel.Text = "0.0s / 0.0s"
+	telemetryLabel.Text = "SPEED: 0.0 st/s  |  AIR: NO  |  SHOT DELTA: 0.0°"
+end
+
+local function interpolateFrameData(
+	f1: SerializedFrame,
+	f2: SerializedFrame,
+	alpha: number
+): (Vector3, Vector3, number, boolean)
+	local clampedAlpha = math.clamp(alpha, 0, 1)
+	local p1 = readVector3((f1 :: any).headPos) or Vector3.new(0, 5, 0)
+	local p2 = readVector3((f2 :: any).headPos) or p1
+	local l1 = safeLookVector((f1 :: any).lookVector)
+	local l2 = safeLookVector((f2 :: any).lookVector)
+	local s1 = math.max(0, readFiniteNumber((f1 :: any).speed, 0))
+	local s2 = math.max(0, readFiniteNumber((f2 :: any).speed, s1))
+	local a1 = (f1 :: any).airborne == true
+	local a2 = (f2 :: any).airborne == true
+	local airborne = if clampedAlpha >= 0.5 then a2 else a1
+	return p1:Lerp(p2, clampedAlpha), safeLookVector(l1:Lerp(l2, clampedAlpha)), s1 + (s2 - s1) * clampedAlpha, airborne
 end
 
 local function spawnClipTracer(shot: SerializedShot)
-	if not safeVector3Finite(shot.muzzle) or not safeVector3Finite(shot.impact) then
+	local muzzle = readVector3((shot :: any).muzzle)
+	local impact = readVector3((shot :: any).impact)
+	if not muzzle or not impact then
 		return
 	end
-	local delta = shot.impact - shot.muzzle
+	local delta = impact - muzzle
 	local length = delta.Magnitude
 	if length < 0.05 then
 		return
@@ -597,9 +770,29 @@ local function spawnClipTracer(shot: SerializedShot)
 	tracer.Material = Enum.Material.Neon
 	tracer.Color = Color3.fromRGB(255, 196, 86)
 	tracer.Size = Vector3.new(0.08, 0.08, length)
-	tracer.CFrame = CFrame.lookAt((shot.muzzle + shot.impact) / 2, shot.impact)
+	tracer.CFrame = CFrame.lookAt((muzzle + impact) / 2, impact)
 	tracer.Parent = Workspace
-	Debris:AddItem(tracer, 0.22)
+	trackReplayEffect(tracer, 0.32)
+
+	local redirectedDeg = (shot :: any).redirectedDeg
+	local aimDir = readVector3((shot :: any).aimDir)
+	if isFiniteNumber(redirectedDeg) and (redirectedDeg :: number) > 1.5 and aimDir and aimDir.Magnitude > 1e-4 then
+		local aimEnd = muzzle + aimDir.Unit * length
+		local aimLine = Instance.new("Part")
+		aimLine.Name = "ReplayAimLine"
+		aimLine.Anchored = true
+		aimLine.CanCollide = false
+		aimLine.CanTouch = false
+		aimLine.CanQuery = false
+		aimLine.CastShadow = false
+		aimLine.Material = Enum.Material.Neon
+		aimLine.Color = Color3.fromRGB(240, 248, 255)
+		aimLine.Transparency = 0.5
+		aimLine.Size = Vector3.new(0.05, 0.05, length)
+		aimLine.CFrame = CFrame.lookAt((muzzle + aimEnd) / 2, aimEnd)
+		aimLine.Parent = Workspace
+		trackReplayEffect(aimLine, 0.32)
+	end
 end
 
 local function isClipModeValid(mode: "Killcam" | "Tribunal", generation: number): boolean
@@ -844,42 +1037,49 @@ local function playClip(clip: SerializedClip, mode: "Killcam" | "Tribunal", gene
 	end
 
 	local rawDuration = clip.duration
-	local safeDuration = if typeof(rawDuration) == "number"
-			and rawDuration > 0
-			and rawDuration == rawDuration
-			and math.abs(rawDuration) < math.huge
-		then rawDuration
-		else 0
+	local safeDuration = if isFiniteNumber(rawDuration) and (rawDuration :: number) > 0 then rawDuration else 0
 
-	local shots = clip.shots or {}
+	local shots: { SerializedShot } = if typeof(clip.shots) == "table" then clip.shots else {}
 	local spawnedShots: { [number]: boolean } = {}
+	local lastShotDelta = 0
+	local lastShotDt = -math.huge
 
 	if #frames == 1 or safeDuration <= 0 then
 		local onlyFrame = frames[1]
-		local pos = if safeVector3Finite(onlyFrame.headPos) then onlyFrame.headPos else Vector3.new(0, 5, 0)
-		local look = safeLookVector(onlyFrame.lookVector)
+		local pos, look, speed, airborne = interpolateFrameData(onlyFrame, onlyFrame, 0)
 		local camera = Workspace.CurrentCamera
 		if camera then
 			camera.CameraType = Enum.CameraType.Scriptable
 			camera.CFrame = CFrame.lookAt(pos, pos + look)
 		end
 		for i, shot in shots do
-			if not spawnedShots[i] and shot.dt <= safeDuration then
-				spawnedShots[i] = true
-				spawnClipTracer(shot)
+			if typeof(shot) == "table" and not spawnedShots[i] then
+				local shotDt = readFiniteNumber((shot :: any).dt, 0)
+				if shotDt <= safeDuration then
+					spawnedShots[i] = true
+					if shotDt >= lastShotDt then
+						lastShotDt = shotDt
+						lastShotDelta = math.max(0, readFiniteNumber((shot :: any).redirectedDeg, 0))
+					end
+					spawnClipTracer(shot)
+				end
 			end
 		end
+		updateTelemetryStrip(mode, speed, airborne, lastShotDelta, safeDuration, safeDuration)
 		if safeDuration > 0 then
 			local startTime = os.clock()
 			while isClipModeValid(mode, generation) and (os.clock() - startTime) < safeDuration do
+				local elapsed = math.min(os.clock() - startTime, safeDuration)
 				local activeCam = Workspace.CurrentCamera
 				if activeCam then
 					activeCam.CameraType = Enum.CameraType.Scriptable
 					activeCam.CFrame = CFrame.lookAt(pos, pos + look)
 				end
+				updateTelemetryStrip(mode, speed, airborne, lastShotDelta, elapsed, safeDuration)
 				RunService.RenderStepped:Wait()
 			end
 		end
+		clearReplayEffects()
 		return
 	end
 
@@ -890,27 +1090,20 @@ local function playClip(clip: SerializedClip, mode: "Killcam" | "Tribunal", gene
 		local finished = rawElapsed >= safeDuration
 		local elapsed = if finished then safeDuration else rawElapsed
 
-		while frameIdx < #frames and frames[frameIdx + 1].dt <= elapsed do
+		while frameIdx < #frames and readFiniteNumber((frames[frameIdx + 1] :: any).dt, math.huge) <= elapsed do
 			frameIdx += 1
 		end
 
 		local f1 = frames[frameIdx]
 		local f2 = frames[math.min(frameIdx + 1, #frames)]
-		local pos: Vector3
-		local look: Vector3
-		if frameIdx >= #frames or elapsed <= f1.dt then
-			pos = if safeVector3Finite(f1.headPos) then f1.headPos else Vector3.new(0, 5, 0)
-			look = safeLookVector(f1.lookVector)
-		else
-			local span = f2.dt - f1.dt
-			local alpha = if span > 1e-6 then math.clamp((elapsed - f1.dt) / span, 0, 1) else 0
-			local p1 = if safeVector3Finite(f1.headPos) then f1.headPos else Vector3.new(0, 5, 0)
-			local p2 = if safeVector3Finite(f2.headPos) then f2.headPos else p1
-			pos = p1:Lerp(p2, alpha)
-			local l1 = safeLookVector(f1.lookVector)
-			local l2 = safeLookVector(f2.lookVector)
-			look = safeLookVector(l1:Lerp(l2, alpha))
+		local f1Dt = readFiniteNumber((f1 :: any).dt, 0)
+		local f2Dt = readFiniteNumber((f2 :: any).dt, f1Dt)
+		local alpha = 0
+		if frameIdx < #frames and elapsed > f1Dt then
+			local span = f2Dt - f1Dt
+			alpha = if span > 1e-6 then math.clamp((elapsed - f1Dt) / span, 0, 1) else 0
 		end
+		local pos, look, speed, airborne = interpolateFrameData(f1, f2, alpha)
 
 		local camera = Workspace.CurrentCamera
 		if camera then
@@ -919,11 +1112,20 @@ local function playClip(clip: SerializedClip, mode: "Killcam" | "Tribunal", gene
 		end
 
 		for i, shot in shots do
-			if not spawnedShots[i] and shot.dt <= elapsed then
-				spawnedShots[i] = true
-				spawnClipTracer(shot)
+			if typeof(shot) == "table" and not spawnedShots[i] then
+				local shotDt = readFiniteNumber((shot :: any).dt, math.huge)
+				if shotDt <= elapsed then
+					spawnedShots[i] = true
+					if shotDt >= lastShotDt then
+						lastShotDt = shotDt
+						lastShotDelta = math.max(0, readFiniteNumber((shot :: any).redirectedDeg, 0))
+					end
+					spawnClipTracer(shot)
+				end
 			end
 		end
+
+		updateTelemetryStrip(mode, speed, airborne, lastShotDelta, elapsed, safeDuration)
 
 		if finished then
 			break
@@ -931,6 +1133,7 @@ local function playClip(clip: SerializedClip, mode: "Killcam" | "Tribunal", gene
 
 		RunService.RenderStepped:Wait()
 	end
+	clearReplayEffects()
 end
 
 local function getEffectiveSlowMo(): boolean
@@ -947,63 +1150,142 @@ local function getEffectiveXRay(): boolean
 	return currentReplayPassIndex == 3
 end
 
-local function createOrEnsureXRayHighlight(target: Instance)
-	if not target:IsDescendantOf(Workspace) then
-		return
+local function getGhostContainer(): Folder
+	if ghostContainer and ghostContainer.Parent == Workspace then
+		return ghostContainer
 	end
-	local existing = activeXRayHighlights[target]
-	if existing and existing.Parent ~= nil then
-		return
-	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ReplayOpponentGhosts"
+	folder.Parent = Workspace
+	ghostContainer = folder
+	return folder
+end
+
+local function makeGhostPart(parent: Instance, size: Vector3): Part
+	local part = Instance.new("Part")
+	part.Name = "ReplayOpponentGhost"
+	part.Size = size
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = Color3.fromRGB(0, 215, 255)
+	part.Transparency = 0.65
+	part.Parent = parent
+	return part
+end
+
+local function createOpponentGhost(): OpponentGhost
+	local model = Instance.new("Model")
+	model.Name = "ReplayOpponentGhost"
+	local body = makeGhostPart(model, Vector3.new(2.2, 3.6, 1.4))
+	body.Name = "Body"
+	local head = makeGhostPart(model, Vector3.new(1.3, 1.3, 1.3))
+	head.Name = "Head"
 	local highlight = Instance.new("Highlight")
-	highlight.Name = "TribunalXRayHighlight"
+	highlight.Name = "ReplayOpponentGhostHighlight"
 	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 	highlight.FillColor = Color3.fromRGB(0, 215, 255)
 	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
 	highlight.FillTransparency = 0.65
-	highlight.OutlineTransparency = 0.05
-	highlight.Adornee = target
-	highlight.Parent = target
-	activeXRayHighlights[target] = highlight
+	highlight.OutlineTransparency = 0.1
+	highlight.Adornee = model
+	highlight.Parent = model
+	model.Parent = getGhostContainer()
+	return {
+		model = model,
+		body = body,
+		head = head,
+		highlight = highlight,
+	}
 end
 
-local function clearAllXRayHighlights()
-	for target, highlight in activeXRayHighlights do
-		if highlight and highlight.Parent ~= nil then
-			highlight:Destroy()
+local function clearOpponentGhosts()
+	for userId, ghost in activeOpponentGhosts do
+		if ghost.model.Parent ~= nil then
+			ghost.model:Destroy()
 		end
-		activeXRayHighlights[target] = nil
+		activeOpponentGhosts[userId] = nil
 	end
-	table.clear(activeXRayHighlights)
+	table.clear(activeOpponentGhosts)
+	if ghostContainer then
+		if ghostContainer.Parent ~= nil then
+			ghostContainer:Destroy()
+		end
+		ghostContainer = nil
+	end
+end
+
+local function updateOpponentGhosts(f1: SerializedFrame, f2: SerializedFrame, alpha: number)
+	if not xrayEnabled or currentTribunalStage ~= "Replay" then
+		clearOpponentGhosts()
+		return
+	end
+
+	local rawList1 = (f1 :: any).nearbyOpponents
+	if typeof(rawList1) ~= "table" or #rawList1 == 0 then
+		clearOpponentGhosts()
+		return
+	end
+
+	local nextMap: { [number]: { pos: Vector3, headPos: Vector3 } } = {}
+	local rawList2 = (f2 :: any).nearbyOpponents
+	if typeof(rawList2) == "table" then
+		for _, opp in rawList2 do
+			if typeof(opp) == "table" then
+				local uid = (opp :: any).userId
+				local pos2 = readVector3((opp :: any).pos)
+				local headPos2 = readVector3((opp :: any).headPos)
+				if isFiniteNumber(uid) and pos2 and headPos2 then
+					nextMap[uid :: number] = { pos = pos2, headPos = headPos2 }
+				end
+			end
+		end
+	end
+
+	local clampedAlpha = math.clamp(alpha, 0, 1)
+	local seenUserIds: { [number]: boolean } = {}
+	for _, opp in rawList1 do
+		if typeof(opp) == "table" then
+			local uid = (opp :: any).userId
+			local pos1 = readVector3((opp :: any).pos)
+			local headPos1 = readVector3((opp :: any).headPos)
+			if isFiniteNumber(uid) and pos1 and headPos1 then
+				local userId = uid :: number
+				if not seenUserIds[userId] then
+					seenUserIds[userId] = true
+					local target = nextMap[userId]
+					local finalPos = if target then pos1:Lerp(target.pos, clampedAlpha) else pos1
+					local finalHeadPos = if target then headPos1:Lerp(target.headPos, clampedAlpha) else headPos1
+
+					local ghost = activeOpponentGhosts[userId]
+					if not ghost or ghost.model.Parent == nil then
+						ghost = createOpponentGhost()
+						activeOpponentGhosts[userId] = ghost
+					end
+					ghost.body.CFrame = CFrame.new(finalPos - Vector3.new(0, 0.3, 0))
+					ghost.head.CFrame = CFrame.new(finalHeadPos)
+				end
+			end
+		end
+	end
+
+	for userId, ghost in activeOpponentGhosts do
+		if not seenUserIds[userId] then
+			if ghost.model.Parent ~= nil then
+				ghost.model:Destroy()
+			end
+			activeOpponentGhosts[userId] = nil
+		end
+	end
 end
 
 local function setXRayEnabled(enabled: boolean)
 	xrayEnabled = enabled
 	if not enabled then
-		clearAllXRayHighlights()
-		return
-	end
-
-	-- Prune stale highlights whose target was removed
-	for target, highlight in activeXRayHighlights do
-		if not target:IsDescendantOf(Workspace) or highlight.Parent == nil then
-			if highlight and highlight.Parent ~= nil then
-				highlight:Destroy()
-			end
-			activeXRayHighlights[target] = nil
-		end
-	end
-
-	for _, other in Players:GetPlayers() do
-		local character = other.Character
-		if character then
-			createOrEnsureXRayHighlight(character)
-		end
-	end
-
-	local dummy = Workspace:FindFirstChild("TrainingDummy")
-	if dummy then
-		createOrEnsureXRayHighlight(dummy)
+		clearOpponentGhosts()
 	end
 end
 
@@ -1070,7 +1352,13 @@ local function setReplayControlsActive(active: boolean)
 		manualSlowMoOverride = nil
 		manualXRayOverride = nil
 		currentReplayPassIndex = 1
+		restartReplayRequested = false
 		setXRayEnabled(false)
+		clearReplayEffects()
+		clearOpponentGhosts()
+		if not killcamActive then
+			hideTelemetryStrip()
+		end
 	else
 		refreshReplayControlsUI()
 	end
@@ -1094,6 +1382,13 @@ local function toggleXRayOverride()
 	refreshReplayControlsUI()
 end
 
+local function requestReplayRestart()
+	if currentTribunalStage ~= "Replay" then
+		return
+	end
+	restartReplayRequested = true
+end
+
 local function playTribunalReplayLoop(clip: SerializedClip, totalDuration: number, generation: number)
 	local frames = clip.frames
 	if #frames == 0 then
@@ -1101,19 +1396,21 @@ local function playTribunalReplayLoop(clip: SerializedClip, totalDuration: numbe
 	end
 
 	local rawClipDuration = clip.duration
-	local safeClipDuration = if typeof(rawClipDuration) == "number"
-			and rawClipDuration > 0
-			and rawClipDuration == rawClipDuration
-			and math.abs(rawClipDuration) < math.huge
+	local safeClipDuration = if isFiniteNumber(rawClipDuration) and (rawClipDuration :: number) > 0
 		then rawClipDuration
 		else Config.KillcamDuration
 
-	local shots = clip.shots or {}
+	local shots: { SerializedShot } = if typeof(clip.shots) == "table" then clip.shots else {}
 	local spawnedShots: { [number]: boolean } = {}
+	local lastShotDelta = 0
+	local lastShotDt = -math.huge
 	local loopNumber = 1
 	currentReplayPassIndex = 1
 	manualSlowMoOverride = nil
 	manualXRayOverride = nil
+	restartReplayRequested = false
+	clearReplayEffects()
+	clearOpponentGhosts()
 	setReplayControlsActive(true)
 	setXRayEnabled(getEffectiveXRay())
 	refreshReplayControlsUI()
@@ -1131,49 +1428,60 @@ local function playTribunalReplayLoop(clip: SerializedClip, totalDuration: numbe
 		local dt = math.clamp(now - lastClock, 0, 0.2)
 		lastClock = now
 
-		local speed = if getEffectiveSlowMo() then 0.5 else 1.0
-		clipElapsed += dt * speed
-
-		if clipElapsed >= safeClipDuration and #frames > 1 then
-			loopNumber += 1
-			currentReplayPassIndex = ((loopNumber - 1) % 3) + 1
+		if restartReplayRequested then
+			restartReplayRequested = false
 			clipElapsed = 0
 			frameIdx = 1
+			lastShotDelta = 0
+			lastShotDt = -math.huge
 			table.clear(spawnedShots)
-			setXRayEnabled(getEffectiveXRay())
-			refreshReplayControlsUI()
+			clearReplayEffects()
+			clearOpponentGhosts()
+		else
+			local playbackSpeed = if getEffectiveSlowMo() then 0.5 else 1.0
+			clipElapsed += dt * playbackSpeed
+
+			if clipElapsed >= safeClipDuration and #frames > 1 then
+				loopNumber += 1
+				currentReplayPassIndex = ((loopNumber - 1) % 3) + 1
+				clipElapsed = 0
+				frameIdx = 1
+				lastShotDelta = 0
+				lastShotDt = -math.huge
+				table.clear(spawnedShots)
+				clearReplayEffects()
+				setXRayEnabled(getEffectiveXRay())
+				refreshReplayControlsUI()
+			end
 		end
 
 		local clampedElapsed = math.clamp(clipElapsed, 0, safeClipDuration)
-		local pos: Vector3
-		local look: Vector3
+		local f1: SerializedFrame
+		local f2: SerializedFrame
+		local alpha = 0
 
 		if #frames == 1 then
-			local onlyFrame = frames[1]
-			pos = if safeVector3Finite(onlyFrame.headPos) then onlyFrame.headPos else Vector3.new(0, 5, 0)
-			look = safeLookVector(onlyFrame.lookVector)
+			f1 = frames[1]
+			f2 = frames[1]
 		else
-			while frameIdx < #frames and frames[frameIdx + 1].dt <= clampedElapsed do
+			while
+				frameIdx < #frames
+				and readFiniteNumber((frames[frameIdx + 1] :: any).dt, math.huge) <= clampedElapsed
+			do
 				frameIdx += 1
 			end
 
-			local f1 = frames[frameIdx]
-			local f2 = frames[math.min(frameIdx + 1, #frames)]
-			if frameIdx >= #frames or clampedElapsed <= f1.dt then
-				pos = if safeVector3Finite(f1.headPos) then f1.headPos else Vector3.new(0, 5, 0)
-				look = safeLookVector(f1.lookVector)
-			else
-				local span = f2.dt - f1.dt
-				local alpha = if span > 1e-6 then math.clamp((clampedElapsed - f1.dt) / span, 0, 1) else 0
-				local p1 = if safeVector3Finite(f1.headPos) then f1.headPos else Vector3.new(0, 5, 0)
-				local p2 = if safeVector3Finite(f2.headPos) then f2.headPos else p1
-				pos = p1:Lerp(p2, alpha)
-				local l1 = safeLookVector(f1.lookVector)
-				local l2 = safeLookVector(f2.lookVector)
-				look = safeLookVector(l1:Lerp(l2, alpha))
+			f1 = frames[frameIdx]
+			f2 = frames[math.min(frameIdx + 1, #frames)]
+			local f1Dt = readFiniteNumber((f1 :: any).dt, 0)
+			local f2Dt = readFiniteNumber((f2 :: any).dt, f1Dt)
+			if frameIdx < #frames and clampedElapsed > f1Dt then
+				local span = f2Dt - f1Dt
+				alpha = if span > 1e-6 then math.clamp((clampedElapsed - f1Dt) / span, 0, 1) else 0
 			end
 		end
 
+		local pos, look, frameSpeed, airborne = interpolateFrameData(f1, f2, alpha)
 		local camera = Workspace.CurrentCamera
 		if camera then
 			camera.CameraType = Enum.CameraType.Scriptable
@@ -1181,14 +1489,32 @@ local function playTribunalReplayLoop(clip: SerializedClip, totalDuration: numbe
 		end
 
 		for i, shot in shots do
-			if not spawnedShots[i] and shot.dt <= clampedElapsed then
-				spawnedShots[i] = true
-				spawnClipTracer(shot)
+			if typeof(shot) == "table" and not spawnedShots[i] then
+				local shotDt = readFiniteNumber((shot :: any).dt, math.huge)
+				if shotDt <= clampedElapsed then
+					spawnedShots[i] = true
+					if shotDt >= lastShotDt then
+						lastShotDt = shotDt
+						lastShotDelta = math.max(0, readFiniteNumber((shot :: any).redirectedDeg, 0))
+					end
+					spawnClipTracer(shot)
+				end
 			end
 		end
 
+		if getEffectiveXRay() then
+			updateOpponentGhosts(f1, f2, alpha)
+		else
+			clearOpponentGhosts()
+		end
+
+		updateTelemetryStrip("Tribunal", frameSpeed, airborne, lastShotDelta, clampedElapsed, safeClipDuration)
+
 		RunService.RenderStepped:Wait()
 	end
+
+	clearReplayEffects()
+	clearOpponentGhosts()
 end
 
 local function updateTribunalVotesText()
@@ -1251,6 +1577,7 @@ end)
 
 slowMoButton.Activated:Connect(toggleSlowMoOverride)
 xrayButton.Activated:Connect(toggleXRayOverride)
+restartButton.Activated:Connect(requestReplayRestart)
 
 replaySlowMoAction.Pressed:Connect(function()
 	if UserInputService:GetFocusedTextBox() then
@@ -1264,6 +1591,13 @@ replayXRayAction.Pressed:Connect(function()
 		return
 	end
 	toggleXRayOverride()
+end)
+
+replayRestartAction.Pressed:Connect(function()
+	if UserInputService:GetFocusedTextBox() then
+		return
+	end
+	requestReplayRestart()
 end)
 
 for i, slotAction in slotActions do
@@ -1318,6 +1652,8 @@ playKillcamRemote.OnClientEvent:Connect(function(clip: SerializedClip)
 		activeKillcamSuspectUserId = nil
 		activeKillcamSuspectName = ""
 		killcamBanner.Visible = false
+		hideTelemetryStrip()
+		clearReplayEffects()
 		player:SetAttribute("KillcamActive", false)
 		restoreCustomCamera()
 	end
@@ -1337,6 +1673,9 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 	killcamBanner.Visible = false
 	player:SetAttribute("KillcamActive", false)
 	setFlagMenuOpen(false)
+	clearReplayEffects()
+	clearOpponentGhosts()
+	hideTelemetryStrip()
 
 	currentTribunalStage = payload.stage
 	currentAccusedUserId = payload.accusedUserId
@@ -1350,10 +1689,7 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 		tribunalBanner.Visible = true
 
 		local rawDuration = payload.duration
-		local totalDuration = if typeof(rawDuration) == "number"
-				and rawDuration > 0
-				and rawDuration == rawDuration
-				and math.abs(rawDuration) < math.huge
+		local totalDuration = if isFiniteNumber(rawDuration) and rawDuration > 0
 			then rawDuration
 			else Config.TribunalReplayDuration
 
@@ -1454,6 +1790,8 @@ local function updatePhase()
 			activeKillcamSuspectUserId = nil
 			activeKillcamSuspectName = ""
 			killcamBanner.Visible = false
+			hideTelemetryStrip()
+			clearReplayEffects()
 			player:SetAttribute("KillcamActive", false)
 		end
 	end
@@ -1468,6 +1806,11 @@ local function updatePhase()
 		currentAccusedName = ""
 		tribunalBanner.Visible = false
 		setReplayControlsActive(false)
+		clearReplayEffects()
+		clearOpponentGhosts()
+		if not inFirefight then
+			hideTelemetryStrip()
+		end
 		if player:GetAttribute("TribunalReplayActive") == true then
 			playbackGeneration += 1
 			player:SetAttribute("TribunalReplayActive", false)
@@ -1509,25 +1852,19 @@ Players.PlayerAdded:Connect(function()
 	end
 end)
 Players.PlayerRemoving:Connect(function(leavingPlayer: Player)
-	local leavingChar = leavingPlayer.Character
-	if leavingChar then
-		local highlight = activeXRayHighlights[leavingChar]
-		if highlight then
-			if highlight.Parent ~= nil then
-				highlight:Destroy()
-			end
-			activeXRayHighlights[leavingChar] = nil
-		end
-	end
-	if xrayEnabled then
-		for target, highlight in activeXRayHighlights do
-			if not target:IsDescendantOf(Workspace) or highlight.Parent == nil then
-				if highlight and highlight.Parent ~= nil then
-					highlight:Destroy()
-				end
-				activeXRayHighlights[target] = nil
-			end
-		end
+	if leavingPlayer == player then
+		playbackGeneration += 1
+		killcamActive = false
+		currentTribunalStage = ""
+		setFlagMenuOpen(false)
+		setReplayControlsActive(false)
+		clearReplayEffects()
+		clearOpponentGhosts()
+		hideTelemetryStrip()
+		player:SetAttribute("KillcamActive", false)
+		player:SetAttribute("TribunalReplayActive", false)
+		restoreCustomCamera()
+		return
 	end
 	if flagMenuOpen then
 		refreshFlagMenuList()
@@ -1539,6 +1876,15 @@ local function watchCharacter(character: Model)
 	if humanoid and humanoid:IsA("Humanoid") then
 		humanoid.Died:Connect(function()
 			setFlagMenuOpen(false)
+			if currentTribunalStage == "Replay" then
+				playbackGeneration += 1
+				setReplayControlsActive(false)
+				clearReplayEffects()
+				clearOpponentGhosts()
+				hideTelemetryStrip()
+				player:SetAttribute("TribunalReplayActive", false)
+				restoreCustomCamera()
+			end
 		end)
 	end
 end
@@ -1546,6 +1892,15 @@ end
 player.CharacterAdded:Connect(watchCharacter)
 player.CharacterRemoving:Connect(function()
 	setFlagMenuOpen(false)
+	if currentTribunalStage == "Replay" then
+		playbackGeneration += 1
+		setReplayControlsActive(false)
+		clearReplayEffects()
+		clearOpponentGhosts()
+		hideTelemetryStrip()
+		player:SetAttribute("TribunalReplayActive", false)
+		restoreCustomCamera()
+	end
 end)
 if player.Character then
 	watchCharacter(player.Character)

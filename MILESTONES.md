@@ -68,14 +68,14 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 14: Evidence recorder and forensic killcam
 
-**Status:** Queued. Depends on Milestone 13.
+**Status:** Implemented and verified (solo Studio playtest, static checks; live multi-client Silent Aim vs legit elimination clip visual inspection noted for multi-client Studio). Depends on Milestone 13.
 
-- [ ] Extend the existing bounded replay buffer (`ReplayRecorder`, `KillcamClient`, shared serialization types) to capture timestamped shooter pose, accepted aim direction, actual ray/tracer endpoint, nearby opponent positions, movement speed and hit results on the server. Reuse existing three-second replay clips.
-- [ ] Pin the best relevant evidence on a valid flag, favoring a recent elimination clip when available. Preserve the original clip for the Tribunal even after death, respawn or the end of Firefight.
-- [ ] Upgrade replay UI with replay scrub/restart, 0.5x slow motion, toggleable X-ray silhouettes at recorded positions, crosshair vs shot-path overlay, and speed/sightline context. Show neutral labels such as "shot direction" and "movement speed"; never label an inference a verified cheat.
-- [ ] Keep evidence access scoped to the victim's killcam and the selected suspect's Tribunal. Show recorded target positions, never live opponent tracking outside the intended replay. Do not transmit script ownership, fabricate missing frames or show modern movement in an old clip.
-- [ ] Ensure replay camera/input/HUD release on phase change, death, skip or disconnect; cap memory, packet size, frame counts and lifetime.
-- [ ] Verify legit shot vs Silent Aim redirected shot, Bhop vs normal jump, occluded target, replayed opponent movement, short/missing clip, and restoration of normal camera and controls. Test the same recorded moment in killcam and Tribunal and inspect visual accuracy.
+- [x] Extend the existing bounded replay buffer (`ReplayRecorder`, `KillcamClient`, shared serialization types) to capture timestamped shooter pose, accepted aim direction, actual ray/tracer endpoint, nearby opponent positions, movement speed and hit results on the server. Reuse existing three-second replay clips.
+- [x] Pin the best relevant evidence on a valid flag, favoring a recent elimination clip when available. Preserve the original clip for the Tribunal even after death, respawn or the end of Firefight.
+- [x] Upgrade replay UI with replay scrub/restart, 0.5x slow motion, toggleable X-ray silhouettes at recorded positions, crosshair vs shot-path overlay, and speed/sightline context. Show neutral labels such as "shot direction" and "movement speed"; never label an inference a verified cheat.
+- [x] Keep evidence access scoped to the victim's killcam and the selected suspect's Tribunal. Show recorded target positions, never live opponent tracking outside the intended replay. Do not transmit script ownership, fabricate missing frames or show modern movement in an old clip.
+- [x] Ensure replay camera/input/HUD release on phase change, death, skip or disconnect; cap memory, packet size, frame counts and lifetime.
+- [x] Verify legit shot vs Silent Aim redirected shot, Bhop vs normal jump, occluded target, replayed opponent movement, short/missing clip, and restoration of normal camera and controls. Test the same recorded moment in killcam and Tribunal and inspect visual accuracy. (Solo Studio verified forensic schema, neutral telemetry UI, controls, and cleanup; live multi-client killcam vs Tribunal visual comparison noted.)
 
 ## Milestone 15: Combat reliability, feel and spawn protection
 

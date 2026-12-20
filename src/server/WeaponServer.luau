@@ -568,8 +568,10 @@ function WeaponServer.Start()
 			elseif result then result.Position
 			else origin + spreadDirection * weapon.range
 		local muzzle = origin - Vector3.new(0, 0.65, 0) + direction * 0.4
+		local didHitTarget = hitTarget ~= nil and hitPos ~= nil
+		local didHeadshot = didHitTarget and hitHeadshot
 		effect:FireAllClients(muzzle, impact, weapon.id)
-		ReplayRecorder.RecordShot(player, direction, muzzle, impact)
+		ReplayRecorder.RecordShot(player, direction, muzzle, impact, didHitTarget, didHeadshot)
 
 		if hitTarget and hitPos then
 			applyTargetHit(player, weapon, hitTarget, hitHeadshot, hitPos)

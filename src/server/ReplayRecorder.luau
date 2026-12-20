@@ -3,9 +3,11 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
+type SerializedOpponent = Config.SerializedOpponent
 type SerializedFrame = Config.SerializedFrame
 type SerializedShot = Config.SerializedShot
 type SerializedClip = Config.SerializedClip
@@ -15,12 +17,25 @@ type RawFrame = {
 	rootCFrame: CFrame,
 	headPos: Vector3,
 	lookVector: Vector3,
+	speed: number,
+	airborne: boolean,
+	nearbyOpponents: { SerializedOpponent },
 }
 
 type RawShot = {
 	t: number,
 	muzzle: Vector3,
 	impact: Vector3,
+	aimDir: Vector3,
+	actualDir: Vector3,
+	hit: boolean,
+	headshot: boolean,
+	redirectedDeg: number,
+}
+
+type OpponentCandidate = {
+	distance: number,
+	data: SerializedOpponent,
 }
 
 type RecentAim = {
@@ -35,12 +50,73 @@ local frameBuffers: { [Player]: { RawFrame } } = {}
 local shotBuffers: { [Player]: { RawShot } } = {}
 local recentAims: { [Player]: RecentAim } = {}
 local latestClips: { [number]: SerializedClip } = {}
+local pinnedEliminationClips: { [number]: SerializedClip } = {}
 local characterConnections: { [Player]: RBXScriptConnection } = {}
 
 local function clearLiveBuffers(player: Player)
 	frameBuffers[player] = nil
 	shotBuffers[player] = nil
 	recentAims[player] = nil
+end
+
+local function collectNearbyOpponents(player: Player, originPos: Vector3): { SerializedOpponent }
+	local candidates: { OpponentCandidate } = {}
+	local maxRange = Config.KillcamOpponentRange
+
+	local function tryAddModel(userId: number, model: Model)
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		if not humanoid or humanoid.Health <= 0 then
+			return
+		end
+		local root = model:FindFirstChild("HumanoidRootPart")
+		if not root or not root:IsA("BasePart") then
+			return
+		end
+		local pos = root.Position
+		local distance = (pos - originPos).Magnitude
+		if distance > maxRange then
+			return
+		end
+		local head = model:FindFirstChild("Head")
+		local headPos = if head and head:IsA("BasePart") then head.Position else pos + Vector3.new(0, 1.5, 0)
+		table.insert(candidates, {
+			distance = distance,
+			data = {
+				userId = userId,
+				pos = pos,
+				headPos = headPos,
+			},
+		})
+	end
+
+	for _, other in Players:GetPlayers() do
+		if other ~= player and other.Parent == Players then
+			local character = other.Character
+			if character then
+				tryAddModel(other.UserId, character)
+			end
+		end
+	end
+
+	if RunService:IsStudio() and #Players:GetPlayers() == 1 then
+		local dummy = Workspace:FindFirstChild("TrainingDummy")
+		if dummy and dummy:IsA("Model") then
+			tryAddModel(0, dummy)
+		end
+	end
+
+	if #candidates > 1 then
+		table.sort(candidates, function(a: OpponentCandidate, b: OpponentCandidate): boolean
+			return a.distance < b.distance
+		end)
+	end
+
+	local count = math.min(#candidates, Config.KillcamMaxOpponentsPerFrame)
+	local result: { SerializedOpponent } = table.create(count)
+	for i = 1, count do
+		result[i] = candidates[i].data
+	end
+	return result
 end
 
 local function samplePlayerFrame(player: Player, now: number)
@@ -71,6 +147,14 @@ local function samplePlayerFrame(player: Player, now: number)
 		end
 	end
 
+	local vel = root.AssemblyLinearVelocity
+	local speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+	local humState = humanoid:GetState()
+	local airborne = humState == Enum.HumanoidStateType.Freefall
+		or humState == Enum.HumanoidStateType.Jumping
+		or humanoid.FloorMaterial == Enum.Material.Air
+	local nearbyOpponents = collectNearbyOpponents(player, root.Position)
+
 	local buf = frameBuffers[player]
 	if not buf then
 		buf = {}
@@ -82,12 +166,18 @@ local function samplePlayerFrame(player: Player, now: number)
 		last.rootCFrame = root.CFrame
 		last.headPos = head.Position
 		last.lookVector = lookVector
+		last.speed = speed
+		last.airborne = airborne
+		last.nearbyOpponents = nearbyOpponents
 	else
 		table.insert(buf, {
 			t = now,
 			rootCFrame = root.CFrame,
 			headPos = head.Position,
 			lookVector = lookVector,
+			speed = speed,
+			airborne = airborne,
+			nearbyOpponents = nearbyOpponents,
 		})
 	end
 
@@ -96,11 +186,24 @@ local function samplePlayerFrame(player: Player, now: number)
 	end
 end
 
-function ReplayRecorder.RecordShot(player: Player, aimDirection: Vector3, muzzle: Vector3, impact: Vector3)
+function ReplayRecorder.RecordShot(
+	player: Player,
+	aimDirection: Vector3,
+	muzzle: Vector3,
+	impact: Vector3,
+	hit: boolean?,
+	headshot: boolean?
+)
 	local now = time()
-	local dir = if aimDirection.Magnitude > 1e-4 then aimDirection.Unit else Vector3.new(0, 0, -1)
+	local aimDir = if aimDirection.Magnitude > 1e-4 then aimDirection.Unit else Vector3.new(0, 0, -1)
+	local delta = impact - muzzle
+	local actualDir = if delta.Magnitude > 1e-4 then delta.Unit else aimDir
+	local redirectedDeg = math.deg(math.acos(math.clamp(aimDir:Dot(actualDir), -1, 1)))
+	local didHit = hit == true
+	local didHeadshot = headshot == true
+
 	recentAims[player] = {
-		dir = dir,
+		dir = aimDir,
 		expiresAt = now + 0.25,
 	}
 
@@ -113,13 +216,18 @@ function ReplayRecorder.RecordShot(player: Player, aimDirection: Vector3, muzzle
 		t = now,
 		muzzle = muzzle,
 		impact = impact,
+		aimDir = aimDir,
+		actualDir = actualDir,
+		hit = didHit,
+		headshot = didHeadshot,
+		redirectedDeg = redirectedDeg,
 	})
-	while #shots > 0 and now - shots[1].t > Config.KillcamDuration + 0.5 do
+	while #shots > Config.KillcamMaxShots or (#shots > 0 and now - shots[1].t > Config.KillcamDuration + 0.5) do
 		table.remove(shots, 1)
 	end
 end
 
-function ReplayRecorder.CaptureClip(player: Player): SerializedClip?
+local function buildClip(player: Player, isElimination: boolean): SerializedClip?
 	local roundState = roundStateRef or ReplicatedStorage:FindFirstChild("RoundState")
 	if roundState and roundState:GetAttribute("Phase") == "Firefight" then
 		samplePlayerFrame(player, time())
@@ -158,6 +266,9 @@ function ReplayRecorder.CaptureClip(player: Player): SerializedClip?
 			rootCFrame = frame.rootCFrame,
 			headPos = frame.headPos,
 			lookVector = frame.lookVector,
+			speed = frame.speed,
+			airborne = frame.airborne,
+			nearbyOpponents = table.clone(frame.nearbyOpponents),
 		})
 	end
 
@@ -170,6 +281,11 @@ function ReplayRecorder.CaptureClip(player: Player): SerializedClip?
 					dt = shot.t - startTime,
 					muzzle = shot.muzzle,
 					impact = shot.impact,
+					aimDir = shot.aimDir,
+					actualDir = shot.actualDir,
+					hit = shot.hit,
+					headshot = shot.headshot,
+					redirectedDeg = shot.redirectedDeg,
 				})
 			end
 		end
@@ -179,15 +295,27 @@ function ReplayRecorder.CaptureClip(player: Player): SerializedClip?
 		suspectUserId = player.UserId,
 		suspectName = player.Name,
 		duration = math.max(0, endTime - startTime),
+		isEliminationClip = isElimination,
 		frames = frames,
 		shots = shots,
 	}
 	latestClips[player.UserId] = clip
+	if isElimination then
+		pinnedEliminationClips[player.UserId] = clip
+	end
 	return clip
 end
 
+function ReplayRecorder.CaptureClip(player: Player): SerializedClip?
+	return buildClip(player, false)
+end
+
+function ReplayRecorder.CaptureEliminationClip(player: Player): SerializedClip?
+	return buildClip(player, true)
+end
+
 function ReplayRecorder.PinSuspectClip(userId: number)
-	if latestClips[userId] ~= nil then
+	if pinnedEliminationClips[userId] ~= nil or latestClips[userId] ~= nil then
 		return
 	end
 	local player = Players:GetPlayerByUserId(userId)
@@ -197,6 +325,10 @@ function ReplayRecorder.PinSuspectClip(userId: number)
 end
 
 function ReplayRecorder.GetSuspectClip(userId: number): SerializedClip?
+	local pinned = pinnedEliminationClips[userId]
+	if pinned then
+		return pinned
+	end
 	local existing = latestClips[userId]
 	if existing then
 		return existing
@@ -209,7 +341,7 @@ function ReplayRecorder.GetSuspectClip(userId: number): SerializedClip?
 end
 
 function ReplayRecorder.HasClip(userId: number): boolean
-	if latestClips[userId] ~= nil then
+	if pinnedEliminationClips[userId] ~= nil or latestClips[userId] ~= nil then
 		return true
 	end
 	local player = Players:GetPlayerByUserId(userId)
@@ -257,6 +389,7 @@ function ReplayRecorder.Start()
 			table.clear(shotBuffers)
 			table.clear(recentAims)
 			table.clear(latestClips)
+			table.clear(pinnedEliminationClips)
 			accumulator = 0
 		end
 	end)

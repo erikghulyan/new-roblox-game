@@ -17,23 +17,38 @@ export type RoundSettlementPayload = {
 	wasAccused: boolean,
 }
 
+export type SerializedOpponent = {
+	userId: number,
+	pos: Vector3,
+	headPos: Vector3,
+}
+
 export type SerializedFrame = {
 	dt: number,
 	rootCFrame: CFrame,
 	headPos: Vector3,
 	lookVector: Vector3,
+	speed: number,
+	airborne: boolean,
+	nearbyOpponents: { SerializedOpponent },
 }
 
 export type SerializedShot = {
 	dt: number,
 	muzzle: Vector3,
 	impact: Vector3,
+	aimDir: Vector3,
+	actualDir: Vector3,
+	hit: boolean,
+	headshot: boolean,
+	redirectedDeg: number,
 }
 
 export type SerializedClip = {
 	suspectUserId: number,
 	suspectName: string,
 	duration: number,
+	isEliminationClip: boolean,
 	frames: { SerializedFrame },
 	shots: { SerializedShot },
 }
@@ -62,6 +77,9 @@ return table.freeze({
 	KillcamSampleHz = 20,
 	KillcamDuration = 3,
 	KillcamMaxFrames = 60,
+	KillcamMaxShots = 24,
+	KillcamMaxOpponentsPerFrame = 6,
+	KillcamOpponentRange = 120,
 	TribunalReplayDuration = 9,
 	TribunalVoteDuration = 15,
 	TribunalVerdictDuration = 4,

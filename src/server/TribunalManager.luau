@@ -698,7 +698,7 @@ function TribunalManager.OnPlayerEliminated(killer: Player, victim: Player)
 		return
 	end
 	lastKillerByVictim[victim] = killer.UserId
-	local clip = ReplayRecorder.CaptureClip(killer)
+	local clip = ReplayRecorder.CaptureEliminationClip(killer)
 	if clip and playKillcamRemote and victim.Parent == Players then
 		playKillcamRemote:FireClient(victim, clip)
 	end
