@@ -11,11 +11,22 @@ local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
 local TribunalManager = require(script.Parent.TribunalManager)
 
-type WeaponState = { ammo: number, lastShot: number, reloading: boolean }
+type WeaponId = Config.WeaponId
+type WeaponSpec = Config.WeaponSpec
+
+type WeaponState = {
+	equippedWeaponId: WeaponId,
+	owned: { [string]: boolean },
+	ammo: number,
+	lastShot: number,
+	reloading: boolean,
+	reloadToken: number,
+}
 
 local WeaponServer = {}
 local states: { [Player]: WeaponState } = {}
 local started = false
+local spreadRng = Random.new()
 
 local function isFiniteVector(value: unknown): boolean
 	if typeof(value) ~= "Vector3" then
@@ -35,6 +46,10 @@ local function livingHumanoid(character: Model): Humanoid?
 		return humanoid
 	end
 	return nil
+end
+
+local function getWeaponSpec(weaponId: WeaponId): WeaponSpec
+	return Config.ById[weaponId] or Config.ById[Config.DefaultWeaponId]
 end
 
 local function combatTargets(shooter: Player): { Model }
@@ -71,13 +86,29 @@ local function rayParams(character: Model): RaycastParams
 	return params
 end
 
+local function applySpreadCone(direction: Vector3, spreadDeg: number): Vector3
+	if spreadDeg <= 0 then
+		return direction
+	end
+	local thetaMax = math.rad(spreadDeg)
+	local cosMax = math.cos(thetaMax)
+	local cosTheta = cosMax + spreadRng:NextNumber() * (1 - cosMax)
+	local sinTheta = math.sqrt(math.max(0, 1 - cosTheta * cosTheta))
+	local phi = spreadRng:NextNumber() * (2 * math.pi)
+	local up = if math.abs(direction.Y) < 0.99 then Vector3.yAxis else Vector3.xAxis
+	local right = direction:Cross(up).Unit
+	local orthoUp = right:Cross(direction).Unit
+	return (direction * cosTheta + (right * math.cos(phi) + orthoUp * math.sin(phi)) * sinTheta).Unit
+end
+
 local function redirectedHit(
 	origin: Vector3,
 	direction: Vector3,
 	targets: { Model },
-	params: RaycastParams
+	params: RaycastParams,
+	maxRange: number
 ): RaycastResult?
-	local nearest = Config.Range
+	local nearest = maxRange
 	local selected: RaycastResult? = nil
 	local cone = math.cos(math.rad(Config.SilentAimFovDegrees))
 	for _, target in targets do
@@ -105,16 +136,29 @@ function WeaponServer.Start()
 	local roundState = ReplicatedStorage:WaitForChild("RoundState")
 	local folder = Instance.new("Folder")
 	folder.Name = "WeaponRemotes"
-	local function remote(name: string): RemoteEvent
+
+	local function remoteEvent(name: string): RemoteEvent
 		local event = Instance.new("RemoteEvent")
 		event.Name = name
 		event.Parent = folder
 		return event
 	end
-	local fire = remote("FireWeapon")
-	local reload = remote("ReloadWeapon")
-	local effect = remote("ShotEffect")
-	local hitmarker = remote("Hitmarker")
+
+	local function remoteFunction(name: string): RemoteFunction
+		local fn = Instance.new("RemoteFunction")
+		fn.Name = name
+		fn.Parent = folder
+		return fn
+	end
+
+	local fire = remoteEvent("FireWeapon")
+	local reload = remoteEvent("ReloadWeapon")
+	local effect = remoteEvent("ShotEffect")
+	local hitmarker = remoteEvent("Hitmarker")
+	local killFeed = remoteEvent("KillFeedEvent")
+	local purchaseWeapon = remoteFunction("PurchaseWeapon")
+	local getWeaponLoadout = remoteFunction("GetWeaponLoadout")
+	local equippedChanged = remoteEvent("EquippedWeaponChanged")
 
 	local function inCombat(player: Player): (Model?, BasePart?)
 		if player.Parent ~= Players or roundState:GetAttribute("Phase") ~= "Firefight" then
@@ -132,26 +176,68 @@ function WeaponServer.Start()
 	end
 
 	local function publish(player: Player, state: WeaponState)
+		local weapon = getWeaponSpec(state.equippedWeaponId)
+		player:SetAttribute("EquippedWeaponId", state.equippedWeaponId)
 		player:SetAttribute("WeaponAmmo", state.ammo)
+		player:SetAttribute("WeaponMagSize", weapon.magSize)
 		player:SetAttribute("WeaponReloading", state.reloading)
 	end
 
-	local function reset(player: Player)
+	local function initState(player: Player): WeaponState
+		local defaultId = Config.DefaultWeaponId
+		local defaultWeapon = getWeaponSpec(defaultId)
 		local state: WeaponState = {
-			ammo = Config.MagSize,
+			equippedWeaponId = defaultId,
+			owned = { [defaultId] = true },
+			ammo = defaultWeapon.magSize,
 			lastShot = -math.huge,
 			reloading = false,
+			reloadToken = 0,
 		}
 		states[player] = state
 		publish(player, state)
+		return state
+	end
+
+	local function refreshMagazine(player: Player)
+		local state = states[player]
+		if not state then
+			initState(player)
+			return
+		end
+		local weapon = getWeaponSpec(state.equippedWeaponId)
+		state.reloadToken += 1
+		state.ammo = weapon.magSize
+		state.reloading = false
+		state.lastShot = -math.huge
+		publish(player, state)
+	end
+
+	local function resetLoadout(player: Player)
+		local state = states[player]
+		local defaultId = Config.DefaultWeaponId
+		local defaultWeapon = getWeaponSpec(defaultId)
+		if not state then
+			state = initState(player)
+		else
+			state.reloadToken += 1
+			state.equippedWeaponId = defaultId
+			state.owned = { [defaultId] = true }
+			state.ammo = defaultWeapon.magSize
+			state.reloading = false
+			state.lastShot = -math.huge
+			publish(player, state)
+		end
+		equippedChanged:FireClient(player, state.equippedWeaponId, table.clone(state.owned))
 	end
 
 	local function setup(player: Player)
-		reset(player)
+		initState(player)
 		player.CharacterAdded:Connect(function()
-			reset(player)
+			refreshMagazine(player)
 		end)
 	end
+
 	Players.PlayerAdded:Connect(setup)
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
@@ -159,26 +245,107 @@ function WeaponServer.Start()
 	for _, player in Players:GetPlayers() do
 		setup(player)
 	end
+
 	roundState:GetAttributeChangedSignal("Phase"):Connect(function()
-		for _, player in Players:GetPlayers() do
-			reset(player)
+		local phase = roundState:GetAttribute("Phase")
+		if phase == "Intermission" then
+			for _, player in Players:GetPlayers() do
+				resetLoadout(player)
+			end
+		else
+			for _, player in Players:GetPlayers() do
+				refreshMagazine(player)
+			end
 		end
 	end)
+
+	getWeaponLoadout.OnServerInvoke = function(
+		player: Player
+	): { equippedWeaponId: WeaponId, owned: { [string]: boolean } }
+		local state = states[player]
+		if player.Parent ~= Players or not state then
+			return {
+				equippedWeaponId = Config.DefaultWeaponId,
+				owned = { [Config.DefaultWeaponId] = true },
+			}
+		end
+		return {
+			equippedWeaponId = state.equippedWeaponId,
+			owned = table.clone(state.owned),
+		}
+	end
+
+	purchaseWeapon.OnServerInvoke = function(player: Player, weaponId: unknown): (boolean, string, WeaponId)
+		local state = states[player]
+		if player.Parent ~= Players or not state then
+			return false, "Player unavailable.", Config.DefaultWeaponId
+		end
+		if roundState:GetAttribute("Phase") ~= "Prep" then
+			return false, "Weapon shop is only open during Prep.", state.equippedWeaponId
+		end
+		if typeof(weaponId) ~= "string" then
+			return false, "Unknown weapon.", state.equippedWeaponId
+		end
+		local weapon = Config.ById[weaponId]
+		if not weapon then
+			return false, "Unknown weapon.", state.equippedWeaponId
+		end
+		if state.equippedWeaponId == weapon.id then
+			return false, weapon.displayName .. " is already equipped.", state.equippedWeaponId
+		end
+
+		if state.owned[weapon.id] == true or weapon.cost == 0 then
+			state.owned[weapon.id] = true
+			state.equippedWeaponId = weapon.id
+			state.ammo = weapon.magSize
+			state.reloading = false
+			state.reloadToken += 1
+			state.lastShot = -math.huge
+			publish(player, state)
+			equippedChanged:FireClient(player, state.equippedWeaponId, table.clone(state.owned))
+			return true, weapon.displayName .. " equipped.", weapon.id
+		end
+
+		if not PointsManager.DeductPoints(player, weapon.cost) then
+			return false, "Insufficient cash.", state.equippedWeaponId
+		end
+
+		state.owned[weapon.id] = true
+		state.equippedWeaponId = weapon.id
+		state.ammo = weapon.magSize
+		state.reloading = false
+		state.reloadToken += 1
+		state.lastShot = -math.huge
+		publish(player, state)
+		equippedChanged:FireClient(player, state.equippedWeaponId, table.clone(state.owned))
+		return true, weapon.displayName .. " purchased & equipped.", weapon.id
+	end
 
 	reload.OnServerEvent:Connect(function(player: Player)
 		local character = inCombat(player)
 		local state = states[player]
-		if not character or not state or state.reloading or state.ammo == Config.MagSize then
+		if not character or not state then
 			return
 		end
+		local weapon = getWeaponSpec(state.equippedWeaponId)
+		if state.reloading or state.ammo >= weapon.magSize then
+			return
+		end
+		state.reloadToken += 1
+		local token = state.reloadToken
 		state.reloading = true
 		publish(player, state)
-		task.delay(Config.ReloadTime, function()
+		task.delay(weapon.reloadTime, function()
 			local activeCharacter = inCombat(player)
-			if states[player] ~= state or activeCharacter ~= character then
+			if
+				states[player] ~= state
+				or state.reloadToken ~= token
+				or activeCharacter ~= character
+				or state.equippedWeaponId ~= weapon.id
+			then
 				return
 			end
-			state.ammo = Config.MagSize
+			state.ammo = weapon.magSize
 			state.reloading = false
 			publish(player, state)
 		end)
@@ -190,8 +357,15 @@ function WeaponServer.Start()
 		if not character or not head or not state or state.reloading or state.ammo <= 0 then
 			return
 		end
+		local root = character:FindFirstChild("HumanoidRootPart")
+		local shooterHumanoid = livingHumanoid(character)
+		if not root or not root:IsA("BasePart") or not shooterHumanoid then
+			return
+		end
+
+		local weapon = getWeaponSpec(state.equippedWeaponId)
 		local now = time()
-		if now - state.lastShot < Config.FireRate then
+		if now - state.lastShot < weapon.fireRate * 0.95 then
 			return
 		end
 		if not isFiniteVector(reportedOrigin) or not isFiniteVector(reportedDirection) then
@@ -206,8 +380,22 @@ function WeaponServer.Start()
 		then
 			return
 		end
+
 		local origin = head.Position
 		local direction = aim.Unit
+
+		local horizontalSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+		local moveFactor =
+			math.clamp((horizontalSpeed - Config.MoveSpeedThreshold) / Config.MoveSpeedReference, 0, 1.25)
+		local humState = shooterHumanoid:GetState()
+		local isAirborne = humState == Enum.HumanoidStateType.Freefall
+			or humState == Enum.HumanoidStateType.Jumping
+			or shooterHumanoid.FloorMaterial == Enum.Material.Air
+		local spreadDeg = weapon.baseSpreadDeg
+			+ weapon.moveSpreadDeg * moveFactor
+			+ (if isAirborne then weapon.airSpreadDeg else 0)
+		local spreadDirection = applySpreadCone(direction, spreadDeg)
+
 		state.lastShot = now
 		state.ammo -= 1
 		publish(player, state)
@@ -216,15 +404,14 @@ function WeaponServer.Start()
 		local params = rayParams(character)
 		local result: RaycastResult? = nil
 		if CheatManager.HasCheat(player, "silentAim") then
-			result = redirectedHit(origin, direction, targets, params)
+			result = redirectedHit(origin, direction, targets, params, weapon.range)
 		end
 		if not result then
-			result = Workspace:Raycast(origin, direction * Config.Range, params)
+			result = Workspace:Raycast(origin, spreadDirection * weapon.range, params)
 		end
-		local impact = if result then result.Position else origin + direction * Config.Range
-		-- A small virtual muzzle offset gives the starter rifle a visible tracer without a viewmodel.
+		local impact = if result then result.Position else origin + spreadDirection * weapon.range
 		local muzzle = origin - Vector3.new(0, 0.65, 0) + direction * 0.4
-		effect:FireAllClients(muzzle, impact)
+		effect:FireAllClients(muzzle, impact, weapon.id)
 		ReplayRecorder.RecordShot(player, direction, muzzle, impact)
 
 		if result then
@@ -233,15 +420,22 @@ function WeaponServer.Start()
 					local humanoid = livingHumanoid(target)
 					if humanoid then
 						local headshot = result.Instance.Name == "Head"
-						local damage = if headshot then Config.HeadDamage else Config.BodyDamage
+						local damage = if headshot then weapon.headDamage else weapon.bodyDamage
 						local before = humanoid.Health
 						humanoid:TakeDamage(damage)
 						if humanoid.Health < before then
 							local eliminated = humanoid.Health <= 0
-							hitmarker:FireClient(player, headshot, eliminated)
+							hitmarker:FireClient(player, headshot, eliminated, damage, result.Position)
 							if eliminated then
 								PointsManager.AddPoints(player, Config.EliminationPoints)
 								local victim = Players:GetPlayerFromCharacter(target)
+								local victimName = if victim then victim.Name else humanoid.DisplayName
+								killFeed:FireAllClients({
+									killerName = player.Name,
+									victimName = victimName,
+									weaponId = weapon.id,
+									headshot = headshot,
+								})
 								if victim then
 									TribunalManager.OnPlayerEliminated(player, victim)
 								end

@@ -1,21 +1,77 @@
 --!strict
 
+local ContentProvider = game:GetService("ContentProvider")
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-local Debris = game:GetService("Debris")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
+type WeaponSpec = Config.WeaponSpec
+
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 local roundState = ReplicatedStorage:WaitForChild("RoundState")
 local remotes = ReplicatedStorage:WaitForChild("WeaponRemotes")
 local fire = remotes:WaitForChild("FireWeapon") :: RemoteEvent
 local reload = remotes:WaitForChild("ReloadWeapon") :: RemoteEvent
 local shotEffect = remotes:WaitForChild("ShotEffect") :: RemoteEvent
 local hitmarker = remotes:WaitForChild("Hitmarker") :: RemoteEvent
+local killFeedEvent = remotes:WaitForChild("KillFeedEvent") :: RemoteEvent
 
+local BASE_CROSSHAIR_GAP_PX = 6
+local MAX_CROSSHAIR_GAP_PX = 34
+local CROSSHAIR_HALF_LENGTH_PX = 4
+local MAX_PITCH_RAD = math.rad(80)
+
+local function getCurrentWeapon(): WeaponSpec
+	local weaponId = player:GetAttribute("EquippedWeaponId")
+	if typeof(weaponId) == "string" then
+		local spec = Config.ById[weaponId]
+		if spec then
+			return spec
+		end
+	end
+	return Config.ById[Config.DefaultWeaponId]
+end
+
+local function isFiniteVector(vec: Vector3): boolean
+	return vec.X == vec.X
+		and vec.Y == vec.Y
+		and vec.Z == vec.Z
+		and math.abs(vec.X) < math.huge
+		and math.abs(vec.Y) < math.huge
+		and math.abs(vec.Z) < math.huge
+end
+
+-- Headshot ding audio via modern Audio API
+local headshotAudio = Instance.new("AudioPlayer")
+headshotAudio.Name = "HeadshotDingPlayer"
+headshotAudio.Asset = Config.HeadshotDingAssetId
+headshotAudio.PlaybackSpeed = Config.HeadshotDingPlaybackSpeed
+headshotAudio.Volume = 0.85
+headshotAudio.Looping = false
+headshotAudio.Parent = player
+
+local audioOutput = Instance.new("AudioDeviceOutput")
+audioOutput.Name = "HeadshotDingOutput"
+audioOutput.Player = player
+audioOutput.Parent = player
+
+local audioWire = Instance.new("Wire")
+audioWire.Name = "HeadshotDingWire"
+audioWire.SourceInstance = headshotAudio
+audioWire.TargetInstance = audioOutput
+audioWire.Parent = player
+
+task.spawn(function()
+	pcall(ContentProvider.PreloadAsync, ContentProvider, { headshotAudio })
+end)
+
+-- Combat HUD
 local gui = Instance.new("ScreenGui")
 gui.Name = "CombatHUD"
 gui.ResetOnSpawn = false
@@ -47,10 +103,11 @@ local function crosshairLine(name: string, size: Vector2, position: Vector2): Fr
 	outline.Parent = line
 	return line
 end
-crosshairLine("Top", Vector2.new(2, 8), Vector2.new(20, 10))
-crosshairLine("Bottom", Vector2.new(2, 8), Vector2.new(20, 30))
-crosshairLine("Left", Vector2.new(8, 2), Vector2.new(10, 20))
-crosshairLine("Right", Vector2.new(8, 2), Vector2.new(30, 20))
+
+local topLine = crosshairLine("Top", Vector2.new(2, 8), Vector2.new(20, 10))
+local bottomLine = crosshairLine("Bottom", Vector2.new(2, 8), Vector2.new(20, 30))
+local leftLine = crosshairLine("Left", Vector2.new(8, 2), Vector2.new(10, 20))
+local rightLine = crosshairLine("Right", Vector2.new(8, 2), Vector2.new(30, 20))
 
 local marker = Instance.new("TextLabel")
 marker.Name = "Hitmarker"
@@ -92,28 +149,179 @@ local function label(name: string, value: string, size: number, y: number, heigh
 	item.Parent = panel
 	return item
 end
+
 local weaponLabel = label("WeaponName", Config.DisplayName, 15, 8, 22)
 weaponLabel.TextColor3 = Color3.fromRGB(168, 184, 201)
 local ammoLabel = label("Ammo", "", 32, 29, 41)
 local reloadLabel = label("Reload", "", 13, 72, 20)
 
 local function updateAmmo()
+	local weapon = getCurrentWeapon()
 	local ammo = player:GetAttribute("WeaponAmmo")
+	local magSizeAttr = player:GetAttribute("WeaponMagSize")
 	local reloading = player:GetAttribute("WeaponReloading") == true
 	local count = if typeof(ammo) == "number" then ammo else 0
-	ammoLabel.Text = string.format("%02d / %02d", count, Config.MagSize)
+	local magSize = if typeof(magSizeAttr) == "number" then magSizeAttr else weapon.magSize
+
+	weaponLabel.Text = weapon.displayName
+	ammoLabel.Text = string.format("%02d / %02d", count, magSize)
 	reloadLabel.Text = if reloading then "RELOADING..." elseif count == 0 then "R  RELOAD REQUIRED" else "R  RELOAD"
 	reloadLabel.TextColor3 = if reloading or count == 0
 		then Color3.fromRGB(255, 188, 95)
 		else Color3.fromRGB(168, 184, 201)
 end
 
+-- Top-Right Kill Feed HUD
+local killFeedGui = Instance.new("ScreenGui")
+killFeedGui.Name = "KillFeedHUD"
+killFeedGui.ResetOnSpawn = false
+killFeedGui.IgnoreGuiInset = false
+killFeedGui.DisplayOrder = 6
+killFeedGui.Enabled = false
+
+local killFeedContainer = Instance.new("Frame")
+killFeedContainer.Name = "KillFeedContainer"
+killFeedContainer.AnchorPoint = Vector2.new(1, 0)
+killFeedContainer.Position = UDim2.new(1, -16, 0, 74)
+killFeedContainer.Size = UDim2.fromOffset(260, 180)
+killFeedContainer.BackgroundTransparency = 1
+killFeedContainer.Parent = killFeedGui
+
+local killFeedLayout = Instance.new("UIListLayout")
+killFeedLayout.SortOrder = Enum.SortOrder.LayoutOrder
+killFeedLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+killFeedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+killFeedLayout.Padding = UDim.new(0, 6)
+killFeedLayout.Parent = killFeedContainer
+
+local activeKillFeedEntries: { Frame } = {}
+local killFeedOrder = 0
+
+local function escapeRichText(text: string): string
+	local escaped = string.gsub(text, "&", "&amp;")
+	escaped = string.gsub(escaped, "<", "&lt;")
+	escaped = string.gsub(escaped, ">", "&gt;")
+	escaped = string.gsub(escaped, '"', "&quot;")
+	escaped = string.gsub(escaped, "'", "&apos;")
+	return escaped
+end
+
+local function removeKillFeedEntry(entryFrame: Frame)
+	local idx = table.find(activeKillFeedEntries, entryFrame)
+	if idx then
+		table.remove(activeKillFeedEntries, idx)
+	end
+	if entryFrame.Parent then
+		entryFrame:Destroy()
+	end
+end
+
+local function clearKillFeed()
+	for i = #activeKillFeedEntries, 1, -1 do
+		local entryFrame = activeKillFeedEntries[i]
+		activeKillFeedEntries[i] = nil
+		if entryFrame.Parent then
+			entryFrame:Destroy()
+		end
+	end
+end
+
+local function pushKillFeedEntry(killerName: string, victimName: string, weaponId: string, headshot: boolean)
+	if roundState:GetAttribute("Phase") ~= "Firefight" then
+		return
+	end
+
+	while #activeKillFeedEntries >= 5 do
+		local oldest = table.remove(activeKillFeedEntries, 1)
+		if oldest and oldest.Parent then
+			oldest:Destroy()
+		end
+	end
+
+	local spec = Config.ById[weaponId]
+	local weaponName = if spec then spec.displayName else "Weapon"
+
+	killFeedOrder += 1
+	local entryFrame = Instance.new("Frame")
+	entryFrame.Name = "KillEntry_" .. tostring(killFeedOrder)
+	entryFrame.LayoutOrder = killFeedOrder
+	entryFrame.AutomaticSize = Enum.AutomaticSize.X
+	entryFrame.Size = UDim2.fromOffset(0, 28)
+	entryFrame.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+	entryFrame.BackgroundTransparency = 0.14
+	entryFrame.BorderSizePixel = 0
+	entryFrame.Parent = killFeedContainer
+
+	local sizeConstraint = Instance.new("UISizeConstraint")
+	sizeConstraint.MaxSize = Vector2.new(260, 28)
+	sizeConstraint.Parent = entryFrame
+
+	local entryCorner = Instance.new("UICorner")
+	entryCorner.CornerRadius = UDim.new(0, 6)
+	entryCorner.Parent = entryFrame
+
+	local entryStroke = Instance.new("UIStroke")
+	entryStroke.Color = if headshot then Color3.fromRGB(255, 209, 109) else Color3.fromRGB(64, 74, 88)
+	entryStroke.Thickness = 1
+	entryStroke.Transparency = 0.35
+	entryStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	entryStroke.Parent = entryFrame
+
+	local entryPadding = Instance.new("UIPadding")
+	entryPadding.PaddingLeft = UDim.new(0, 10)
+	entryPadding.PaddingRight = UDim.new(0, 10)
+	entryPadding.Parent = entryFrame
+
+	local entryLabel = Instance.new("TextLabel")
+	entryLabel.Name = "EntryText"
+	entryLabel.AutomaticSize = Enum.AutomaticSize.X
+	entryLabel.Size = UDim2.fromOffset(0, 28)
+	entryLabel.BackgroundTransparency = 1
+	entryLabel.Font = Enum.Font.GothamBold
+	entryLabel.TextSize = 12
+	entryLabel.RichText = true
+	entryLabel.TextXAlignment = Enum.TextXAlignment.Right
+	entryLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local killerColor = if killerName == player.Name then "#7CC8FF" else "#EFF5FD"
+	local victimColor = if victimName == player.Name then "#FF6E6E" else "#FFB4B4"
+	local hsMarkup = if headshot then '<font color="#FFD16D"> [HS]</font>' else ""
+	entryLabel.Text = string.format(
+		'<font color="%s">%s</font>  <font color="#A8B8C9">[%s]</font>%s  <font color="%s">%s</font>',
+		killerColor,
+		escapeRichText(killerName),
+		escapeRichText(weaponName),
+		hsMarkup,
+		victimColor,
+		escapeRichText(victimName)
+	)
+	entryLabel.Parent = entryFrame
+
+	table.insert(activeKillFeedEntries, entryFrame)
+
+	task.delay(4.5, function()
+		if not entryFrame.Parent then
+			return
+		end
+		local fadeInfo = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local fadeTween = TweenService:Create(entryFrame, fadeInfo, { BackgroundTransparency = 1 })
+		TweenService:Create(entryStroke, fadeInfo, { Transparency = 1 }):Play()
+		TweenService:Create(entryLabel, fadeInfo, { TextTransparency = 1 }):Play()
+		fadeTween.Completed:Once(function()
+			removeKillFeedEntry(entryFrame)
+		end)
+		fadeTween:Play()
+	end)
+end
+
+-- Inputs & Combat State
 local context = Instance.new("InputContext")
 context.Name = "CombatInputs"
 context.Enabled = false
 context.Priority = 2000
 context.Sink = true
 context.Parent = player:WaitForChild("PlayerScripts")
+
 local function action(name: string, key: Enum.KeyCode): InputAction
 	local inputAction = Instance.new("InputAction")
 	inputAction.Name = name
@@ -124,12 +332,23 @@ local function action(name: string, key: Enum.KeyCode): InputAction
 	binding.Parent = inputAction
 	return inputAction
 end
+
 local fireAction = action("Fire", Enum.KeyCode.MouseLeftButton)
 local reloadAction = action("Reload", Enum.KeyCode.R)
 local originalMinZoom = player.CameraMinZoomDistance
 local originalMaxZoom = player.CameraMaxZoomDistance
 local nextShot = 0
 local combat = false
+
+local targetRecoilRad = 0
+local appliedRecoilRad = 0
+local lastRecoilShotTime = 0
+local currentBloomPx = 0
+
+local function resetRecoil()
+	targetRecoilRad = 0
+	appliedRecoilRad = 0
+end
 
 local function isAlive(): boolean
 	local character = player.Character
@@ -145,17 +364,20 @@ local function shoot()
 	if typeof(ammo) ~= "number" or ammo <= 0 or player:GetAttribute("WeaponReloading") == true then
 		return
 	end
+	local weapon = getCurrentWeapon()
 	local camera = Workspace.CurrentCamera
 	local now = time()
 	if camera and now >= nextShot then
-		nextShot = now + Config.FireRate + 0.01
+		nextShot = now + weapon.fireRate + 0.015
 		fire:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
+		targetRecoilRad = math.min(math.rad(weapon.maxRecoilDeg), targetRecoilRad + math.rad(weapon.recoilKickDeg))
+		lastRecoilShotTime = now
 	end
 end
 
 fireAction.Pressed:Connect(shoot)
 RunService.Heartbeat:Connect(function()
-	if combat and fireAction:GetState() == true then
+	if combat and fireAction:GetState() == true and getCurrentWeapon().automatic then
 		shoot()
 	end
 end)
@@ -165,16 +387,71 @@ reloadAction.Pressed:Connect(function()
 	end
 end)
 
+local function spawnDamageNumber(hitPosition: Vector3, damage: number, headshot: boolean, eliminated: boolean)
+	if not isFiniteVector(hitPosition) then
+		return
+	end
+	local anchor = Instance.new("Part")
+	anchor.Name = "DamageNumberAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanTouch = false
+	anchor.CanQuery = false
+	anchor.CastShadow = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Position = hitPosition + Vector3.new(0, 0.4, 0)
+	anchor.Parent = Workspace
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "DamageBillboard"
+	billboard.AlwaysOnTop = true
+	billboard.Size = UDim2.fromOffset(90, 34)
+	billboard.LightInfluence = 0
+	billboard.StudsOffset = Vector3.new(0, 0, 0)
+	billboard.Adornee = anchor
+	billboard.Parent = anchor
+
+	local dmgLabel = Instance.new("TextLabel")
+	dmgLabel.Name = "Amount"
+	dmgLabel.Size = UDim2.fromScale(1, 1)
+	dmgLabel.BackgroundTransparency = 1
+	dmgLabel.Font = Enum.Font.GothamBold
+	dmgLabel.Text = tostring(math.round(damage))
+	dmgLabel.TextSize = if headshot or eliminated then 22 else 18
+	dmgLabel.TextColor3 = if eliminated
+		then Color3.fromRGB(255, 95, 95)
+		elseif headshot then Color3.fromRGB(255, 209, 109)
+		else Color3.new(1, 1, 1)
+	dmgLabel.TextStrokeColor3 = Color3.fromRGB(16, 18, 22)
+	dmgLabel.TextStrokeTransparency = 0.2
+	dmgLabel.Parent = billboard
+
+	local tweenInfo = TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(billboard, tweenInfo, {
+		StudsOffset = Vector3.new(0, 1.8, 0),
+	}):Play()
+	TweenService:Create(dmgLabel, tweenInfo, {
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}):Play()
+
+	Debris:AddItem(anchor, 0.7)
+end
+
 local markerGeneration = 0
-hitmarker.OnClientEvent:Connect(function(headshot: boolean, eliminated: boolean)
+hitmarker.OnClientEvent:Connect(function(headshot: unknown, eliminated: unknown, damage: unknown, hitPosition: unknown)
 	if not combat then
 		return
 	end
+	local isHeadshot = headshot == true
+	local isEliminated = eliminated == true
+
 	markerGeneration += 1
 	local generation = markerGeneration
-	marker.TextColor3 = if eliminated
+	marker.TextColor3 = if isEliminated
 		then Color3.fromRGB(255, 95, 95)
-		elseif headshot then Color3.fromRGB(255, 209, 109)
+		elseif isHeadshot then Color3.fromRGB(255, 209, 109)
 		else Color3.new(1, 1, 1)
 	marker.Visible = true
 	task.delay(0.18, function()
@@ -182,13 +459,29 @@ hitmarker.OnClientEvent:Connect(function(headshot: boolean, eliminated: boolean)
 			marker.Visible = false
 		end
 	end)
+
+	if isHeadshot and headshotAudio.IsReady then
+		headshotAudio.TimePosition = 0
+		headshotAudio:Play()
+	end
+
+	if typeof(damage) == "number" and typeof(hitPosition) == "Vector3" then
+		spawnDamageNumber(hitPosition, damage, isHeadshot, isEliminated)
+	end
 end)
 
-shotEffect.OnClientEvent:Connect(function(origin: Vector3, impact: Vector3)
+shotEffect.OnClientEvent:Connect(function(origin: unknown, impact: unknown, weaponId: unknown)
+	if typeof(origin) ~= "Vector3" or typeof(impact) ~= "Vector3" then
+		return
+	end
+	if not isFiniteVector(origin) or not isFiniteVector(impact) then
+		return
+	end
 	local length = (impact - origin).Magnitude
 	if length < 0.05 then
 		return
 	end
+	local spec = if typeof(weaponId) == "string" then Config.ById[weaponId] else nil
 	local tracer = Instance.new("Part")
 	tracer.Name = "BulletTracer"
 	tracer.Anchored = true
@@ -197,12 +490,94 @@ shotEffect.OnClientEvent:Connect(function(origin: Vector3, impact: Vector3)
 	tracer.CanQuery = false
 	tracer.CastShadow = false
 	tracer.Material = Enum.Material.Neon
-	tracer.Color = Color3.fromRGB(255, 211, 110)
+	tracer.Color = if spec then spec.tracerColor else Color3.fromRGB(255, 211, 110)
 	tracer.Size = Vector3.new(0.075, 0.075, length)
 	tracer.CFrame = CFrame.lookAt((origin + impact) / 2, impact)
 	tracer.Parent = Workspace
 	Debris:AddItem(tracer, 0.18)
 end)
+
+killFeedEvent.OnClientEvent:Connect(function(entry: unknown)
+	if typeof(entry) ~= "table" then
+		return
+	end
+	local payload = entry :: { [string]: unknown }
+	local killerName = payload.killerName
+	local victimName = payload.victimName
+	local weaponId = payload.weaponId
+	local headshot = payload.headshot == true
+	if typeof(killerName) ~= "string" or typeof(victimName) ~= "string" or typeof(weaponId) ~= "string" then
+		return
+	end
+	pushKillFeedEntry(killerName, victimName, weaponId, headshot)
+end)
+
+-- Delta vertical recoil, recovery & dynamic crosshair bloom
+local function onRenderStep(dt: number)
+	local weapon = getCurrentWeapon()
+	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
+	local killcamActive = player:GetAttribute("KillcamActive") == true
+	local camera = Workspace.CurrentCamera
+
+	if
+		combat
+		and inFirefight
+		and not killcamActive
+		and isAlive()
+		and camera
+		and camera.CameraType == Enum.CameraType.Custom
+	then
+		if targetRecoilRad > 0 and (time() - lastRecoilShotTime) >= math.min(weapon.fireRate * 0.65, 0.12) then
+			targetRecoilRad = math.max(0, targetRecoilRad - math.rad(weapon.recoilRecoveryDegPerSec) * dt)
+		end
+
+		local nextApplied = appliedRecoilRad + (targetRecoilRad - appliedRecoilRad) * math.min(1, 28 * dt)
+		local delta = nextApplied - appliedRecoilRad
+		local rx, _, _ = camera.CFrame:ToEulerAnglesYXZ()
+		local clampedRx = math.clamp(rx + delta, -MAX_PITCH_RAD, MAX_PITCH_RAD)
+		delta = clampedRx - rx
+
+		if math.abs(delta) > 1e-6 then
+			camera.CFrame = camera.CFrame * CFrame.Angles(delta, 0, 0)
+		end
+		appliedRecoilRad += delta
+
+		if targetRecoilRad <= 1e-6 and math.abs(appliedRecoilRad) <= 1e-5 then
+			resetRecoil()
+		end
+	else
+		resetRecoil()
+	end
+
+	-- Dynamic crosshair bloom
+	local spreadDeg = weapon.baseSpreadDeg + math.deg(targetRecoilRad) * 0.6
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if root and root:IsA("BasePart") and humanoid and humanoid.Health > 0 then
+		local vel = root.AssemblyLinearVelocity
+		local horizontalSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		local moveFactor =
+			math.clamp((horizontalSpeed - Config.MoveSpeedThreshold) / Config.MoveSpeedReference, 0, 1.25)
+		local humState = humanoid:GetState()
+		local isAirborne = humState == Enum.HumanoidStateType.Freefall
+			or humState == Enum.HumanoidStateType.Jumping
+			or humanoid.FloorMaterial == Enum.Material.Air
+		spreadDeg += weapon.moveSpreadDeg * moveFactor + (if isAirborne then weapon.airSpreadDeg else 0)
+	end
+
+	local targetBloomPx = math.clamp(spreadDeg * 2.2, 0, MAX_CROSSHAIR_GAP_PX - BASE_CROSSHAIR_GAP_PX)
+	currentBloomPx += (targetBloomPx - currentBloomPx) * math.min(1, 18 * dt)
+
+	local gapPx = math.clamp(BASE_CROSSHAIR_GAP_PX + currentBloomPx, BASE_CROSSHAIR_GAP_PX, MAX_CROSSHAIR_GAP_PX)
+	local centerOffset = gapPx + CROSSHAIR_HALF_LENGTH_PX
+	topLine.Position = UDim2.fromOffset(20, 20 - centerOffset)
+	bottomLine.Position = UDim2.fromOffset(20, 20 + centerOffset)
+	leftLine.Position = UDim2.fromOffset(20 - centerOffset, 20)
+	rightLine.Position = UDim2.fromOffset(20 + centerOffset, 20)
+end
+
+RunService:BindToRenderStep("WeaponRecoilAndCrosshair", Enum.RenderPriority.Camera.Value + 1, onRenderStep)
 
 local function updateState()
 	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
@@ -213,9 +588,15 @@ local function updateState()
 	combat = inFirefight and not killcamActive and not flagMenuOpen
 	context.Enabled = combat
 	gui.Enabled = inFirefight and not killcamActive
+	killFeedGui.Enabled = inFirefight
 
-	if not combat then
+	if not combat or not inFirefight or killcamActive then
 		nextShot = 0
+		resetRecoil()
+	end
+
+	if not inFirefight then
+		clearKillFeed()
 	end
 
 	if killcamActive then
@@ -257,15 +638,33 @@ local function updateState()
 	end
 end
 
+local function watchCharacter(character: Model)
+	resetRecoil()
+	local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
+	if humanoid and humanoid:IsA("Humanoid") then
+		humanoid.Died:Connect(function()
+			resetRecoil()
+		end)
+	end
+end
+
+player:GetAttributeChangedSignal("EquippedWeaponId"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponAmmo"):Connect(updateAmmo)
+player:GetAttributeChangedSignal("WeaponMagSize"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponReloading"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("KillcamActive"):Connect(updateState)
 player:GetAttributeChangedSignal("FlagMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("TribunalReplayActive"):Connect(updateState)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updateState)
-player.CharacterAdded:Connect(function()
+player.CharacterAdded:Connect(function(character: Model)
+	watchCharacter(character)
 	task.defer(updateState)
 end)
+if player.Character then
+	watchCharacter(player.Character)
+end
+
 updateAmmo()
 updateState()
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
+killFeedGui.Parent = playerGui
