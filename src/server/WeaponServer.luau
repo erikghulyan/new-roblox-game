@@ -553,6 +553,7 @@ function WeaponServer.Start()
 		publish(player, state)
 		if not inPractice then
 			ArenaManager.ClearSpawnProtection(player)
+			CheatManager.ConsumeStabilizerShot(player)
 		end
 
 		local targets = if inPractice then PracticeManager.GetPracticeTargets() else combatTargets(player)

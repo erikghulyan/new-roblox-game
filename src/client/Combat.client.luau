@@ -505,7 +505,21 @@ local function shoot()
 		fire:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
 		AudioHelper.Play("shot_" .. weapon.id)
 		ViewmodelController.TriggerFireKick(weapon.id)
-		targetRecoilRad = math.min(math.rad(weapon.maxRecoilDeg), targetRecoilRad + math.rad(weapon.recoilKickDeg))
+		local recoilScale = 1
+		local stabilizedShots = player:GetAttribute("LocalStabilizerShots")
+		local stabilizedScale = player:GetAttribute("LocalStabilizerScale")
+		if
+			typeof(stabilizedShots) == "number"
+			and stabilizedShots > 0
+			and typeof(stabilizedScale) == "number"
+			and stabilizedScale > 0
+			and stabilizedScale < 1
+		then
+			recoilScale = stabilizedScale
+			player:SetAttribute("LocalStabilizerShots", stabilizedShots - 1)
+		end
+		targetRecoilRad =
+			math.min(math.rad(weapon.maxRecoilDeg), targetRecoilRad + math.rad(weapon.recoilKickDeg * recoilScale))
 		lastRecoilShotTime = now
 	end
 end

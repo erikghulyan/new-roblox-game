@@ -130,13 +130,13 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 20: Movement and weapon-assistance expansion
 
-**Status:** Queued. Depends on Milestone 19.
+**Status:** Implemented and verified (solo Studio controlled combat QA, normal-config utility selection/input smoke test, and static checks; Flash Pulse on real opponents and hardware touch/controller testing remain release QA checks). Depends on Milestone 19.
 
-- [ ] Add Burst Dash (75 Coins): bounded directional thrust, 2 charges per round, initial max 12-stud traversal with clear motion trail/sound. Server validates heading, collision/path and destination; no wall crossing, teleporting outside arena, or bypass of spawn protection. Distinct from continuous Bhop.
-- [ ] Add Stabilizer (100 Coins): activated recoil reduction for the next 4 accepted shots or 3 seconds, 10s cooldown. Preserve weapon fire rate, ammo, damage, movement spread and hit detection. Add a subtle audio/motion cue and accurate crosshair evidence. Blatant offers stronger reduction with a stronger tell.
-- [ ] Add a free legitimate counter-utility alternative to Trace Jam: Flash Pulse (one use per round, configurable short radius and duration, line-of-sight gated). Creates modest readable disorientation using non-strobing visual feedback; avoid removing player control or access to menus. Only one utility per round, selected at Prep.
-- [ ] Use common activation and cooldown logic from Milestone 19 with private state and authoritative effect cleanup. Scripts count toward the existing two-slot limit, utilities do not count as cheating.
-- [ ] Verify charge use, collision, arena boundaries, legal shot behavior during Stabilizer, ability interactions with ESP/Silent Aim, legitimate utility vs cheat history, respawn/phase reset, controller/touch activation and real multiplayer effects when available.
+- [x] Add Burst Dash (75 Coins): bounded directional thrust, 2 charges per round, initial max 12-stud traversal with clear motion trail/sound. Server validates heading, collision/path and destination; no wall crossing, teleporting outside arena, or bypass of spawn protection. Distinct from continuous Bhop.
+- [x] Add Stabilizer (100 Coins): activated recoil reduction for the next 4 accepted shots or 3 seconds, 10s cooldown. Preserve weapon fire rate, ammo, damage, movement spread and hit detection. Add a subtle audio/motion cue and accurate crosshair evidence. Blatant offers stronger reduction with a stronger tell.
+- [x] Add a free legitimate counter-utility alternative to Trace Jam: Flash Pulse (one use per round, configurable short radius and duration, line-of-sight gated). Creates modest readable disorientation using non-strobing visual feedback; avoid removing player control or access to menus. Only one utility per round, selected at Prep.
+- [x] Use common activation and cooldown logic from Milestone 19 with private state and authoritative effect cleanup. Scripts count toward the existing two-slot limit, utilities do not count as cheating.
+- [x] Verify charge use, collision, arena boundaries, legal shot behavior during Stabilizer, ability interactions with ESP/Silent Aim, legitimate utility vs cheat history, respawn/phase reset, controller/touch activation and real multiplayer effects when available. (Solo QA verified wall collision rejection with no charge spent, 12-stud limit, two charges/cooldown, four accepted shots consuming Stabilizer, utility selection lock and single charge, and default-config Flash Pulse UI/input. Opponent LOS and device hardware remain unverified live.)
 
 ## Milestone 21: Map variety, sightlines and match rotation
 

@@ -16,6 +16,9 @@ export type SoundPresetKey =
 	| "ghostPing"
 	| "falseSignal"
 	| "traceJam"
+	| "burstDash"
+	| "stabilizer"
+	| "flashPulse"
 	| "ban_slam"
 
 type PresetSpec = {
@@ -39,6 +42,9 @@ local PRESETS: { [string]: PresetSpec } = table.freeze({
 	ghostPing = table.freeze({ playbackSpeed = 1.3, volume = 0.55 }),
 	falseSignal = table.freeze({ playbackSpeed = 0.9, volume = 0.5 }),
 	traceJam = table.freeze({ playbackSpeed = 1.65, volume = 0.6 }),
+	burstDash = table.freeze({ playbackSpeed = 1.5, volume = 0.7 }),
+	stabilizer = table.freeze({ playbackSpeed = 2.2, volume = 0.4 }),
+	flashPulse = table.freeze({ playbackSpeed = 1.1, volume = 0.65 }),
 	ban_slam = table.freeze({ playbackSpeed = 0.36, volume = 0.95 }),
 })
 

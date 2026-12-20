@@ -12,6 +12,7 @@ local MatchStats = require(script.Parent.MatchStats)
 local CoinsManager = require(script.Parent.CoinsManager)
 local PracticeManager = require(script.Parent.PracticeManager)
 local InformationAbilities = require(script.Parent.InformationAbilities)
+local CombatAbilities = require(script.Parent.CombatAbilities)
 
 type CheatIntensity = CheatsConfig.CheatIntensity
 type Snapshot = CheatsConfig.Snapshot
@@ -49,6 +50,8 @@ local undetectedStreaks: { [number]: number } = {}
 local activeUntilByUserId: { [number]: { [string]: number } } = {}
 local cooldownUntilByUserId: { [number]: { [string]: number } } = {}
 local usedUtilityByUserId: { [number]: boolean } = {}
+local selectedUtilityByUserId: { [number]: string } = {}
+local chargesByUserId: { [number]: { [string]: number } } = {}
 local movement: { [Humanoid]: MovementStats } = {}
 local lastBoostedJumpAt: { [Humanoid]: number } = {}
 local bhopCooldownTokens: { [Humanoid]: number } = {}
@@ -99,6 +102,7 @@ local function emptySnapshot(): Snapshot
 		activeDurations = {},
 		utilityId = "traceJam",
 		utilityCharges = CheatsConfig.TraceJamCharges,
+		charges = {},
 	}
 end
 
@@ -153,8 +157,9 @@ local function snapshot(player: Player): Snapshot
 		activeCount = countActive(state.active),
 		cooldowns = cooldowns,
 		activeDurations = activeDurations,
-		utilityId = "traceJam",
+		utilityId = selectedUtilityByUserId[userId] or "traceJam",
 		utilityCharges = if usedUtilityByUserId[userId] then 0 else CheatsConfig.TraceJamCharges,
+		charges = table.clone(chargesByUserId[userId] or {}),
 	}
 end
 
@@ -163,6 +168,29 @@ local function fireChanged(player: Player)
 	if remote and player.Parent == Players then
 		remote:FireClient(player, snapshot(player))
 	end
+end
+
+function CheatManager.ConsumeStabilizerShot(player: Player)
+	local userId = player.UserId
+	local state = states[player]
+	local activeTimes = activeUntilByUserId[userId]
+	local charges = chargesByUserId[userId]
+	if
+		not state
+		or not state.active.stabilizer
+		or not activeTimes
+		or (activeTimes.stabilizer or 0) <= time()
+		or not charges
+		or (charges.stabilizer or 0) <= 0
+	then
+		return
+	end
+	charges.stabilizer -= 1
+	if charges.stabilizer == 0 then
+		activeTimes.stabilizer = nil
+	end
+	state.revision += 1
+	fireChanged(player)
 end
 
 function CheatManager.HasCheat(player: Player, id: string): boolean
@@ -691,6 +719,9 @@ function CheatManager.Start()
 	local activateScript = Instance.new("RemoteFunction")
 	activateScript.Name = "ActivateScript"
 	activateScript.Parent = remoteFolder
+	local selectUtility = Instance.new("RemoteFunction")
+	selectUtility.Name = "SelectUtility"
+	selectUtility.Parent = remoteFolder
 	local getActive = Instance.new("RemoteFunction")
 	getActive.Name = "GetActiveCheats"
 	getActive.Parent = remoteFolder
@@ -704,6 +735,9 @@ function CheatManager.Start()
 	local pingReveal = Instance.new("RemoteEvent")
 	pingReveal.Name = "GhostPingReveal"
 	pingReveal.Parent = remoteFolder
+	local flashPulse = Instance.new("RemoteEvent")
+	flashPulse.Name = "FlashPulseHit"
+	flashPulse.Parent = remoteFolder
 
 	local function applyCharacter(player: Player, character: Model)
 		local humanoid = character:WaitForChild("Humanoid", 5)
@@ -785,6 +819,13 @@ function CheatManager.Start()
 			return false, "Insufficient Coins.", snapshot(player)
 		end
 		state.active[cheat.id] = true
+		if cheat.id == "burstDash" then
+			local charges = chargesByUserId[player.UserId] or {}
+			if charges.burstDash == nil then
+				charges.burstDash = CheatsConfig.BurstDashCharges
+			end
+			chargesByUserId[player.UserId] = charges
+		end
 		state.revision += 1
 		cheatedThisRound[player.UserId] = true
 		fireChanged(player)
@@ -846,6 +887,23 @@ function CheatManager.Start()
 		return true, cheat.displayName .. " set to " .. string.upper(intensity) .. ".", snapshot(player)
 	end
 
+	selectUtility.OnServerInvoke = function(player: Player, id: unknown): (boolean, string, Snapshot)
+		if player.Parent ~= Players then
+			return false, "Player unavailable.", emptySnapshot()
+		end
+		if roundState:GetAttribute("Phase") ~= "Prep" or PracticeManager.IsInPractice(player) then
+			return false, "Choose a utility during Prep.", snapshot(player)
+		end
+		if typeof(id) ~= "string" or not CheatsConfig.Utilities[id] then
+			return false, "Unknown utility.", snapshot(player)
+		end
+		selectedUtilityByUserId[player.UserId] = id
+		local state = stateFor(player)
+		state.revision += 1
+		fireChanged(player)
+		return true, CheatsConfig.Utilities[id].displayName .. " selected.", snapshot(player)
+	end
+
 	activateScript.OnServerInvoke = function(player: Player, requestedId: unknown): (boolean, string, Snapshot)
 		if player.Parent ~= Players then
 			return false, "Player unavailable.", emptySnapshot()
@@ -858,7 +916,7 @@ function CheatManager.Start()
 		end
 		local id = requestedId
 		local state = stateFor(player)
-		local isUtility = id == "traceJam"
+		local isUtility = CheatsConfig.Utilities[id] ~= nil
 		local cheat = CheatsConfig.ById[id]
 		if not isUtility and (not cheat or not cheat.isActivatable or state.active[id] ~= true) then
 			return false, "Ability not available.", snapshot(player)
@@ -877,6 +935,9 @@ function CheatManager.Start()
 			return false, "Must be alive to activate.", snapshot(player)
 		end
 		local userId = player.UserId
+		if isUtility and id ~= (selectedUtilityByUserId[userId] or "traceJam") then
+			return false, "Utility not selected.", snapshot(player)
+		end
 		local now = time()
 		local cooldowns = cooldownUntilByUserId[userId]
 		if not cooldowns then
@@ -892,6 +953,8 @@ function CheatManager.Start()
 
 		local duration: number
 		local cooldown: number
+		local charges = chargesByUserId[userId] or {}
+		chargesByUserId[userId] = charges
 		local mode = CheatManager.GetIntensity(player, id)
 		if id == "spinbot" then
 			duration = CheatsConfig.SpinbotActiveDuration
@@ -915,6 +978,28 @@ function CheatManager.Start()
 			usedUtilityByUserId[userId] = true
 			InformationAbilities.TraceJam(player, character)
 			InformationAbilities.PlayCue(abilityCue, root.Position, id, CheatsConfig.AbilityCueRange)
+		elseif id == "flashPulse" then
+			duration = CheatsConfig.FlashPulseDuration
+			cooldown = 0
+			usedUtilityByUserId[userId] = true
+			CombatAbilities.FlashPulse(player, character, root, flashPulse)
+			InformationAbilities.PlayCue(abilityCue, root.Position, id, CheatsConfig.AbilityCueRange)
+		elseif id == "burstDash" then
+			duration = 0.2
+			cooldown = CheatsConfig.BurstDashCooldown
+			if (charges.burstDash or 0) <= 0 then
+				return false, "Dash charges used this round.", snapshot(player)
+			end
+			if not CombatAbilities.BurstDash(character, root, humanoid, mode) then
+				return false, "Dash path blocked or unsafe.", snapshot(player)
+			end
+			charges.burstDash -= 1
+			InformationAbilities.PlayCue(abilityCue, root.Position, id, CheatsConfig.AbilityCueRange)
+		elseif id == "stabilizer" then
+			duration = CheatsConfig.StabilizerDuration
+			cooldown = CheatsConfig.StabilizerCooldown
+			charges.stabilizer = CheatsConfig.StabilizerShots
+			InformationAbilities.PlayCue(abilityCue, root.Position, id, if mode == "blatant" then 55 else 22)
 		else
 			return false, "Unknown ability.", snapshot(player)
 		end
@@ -927,7 +1012,7 @@ function CheatManager.Start()
 		local expiry = now + duration
 		activeTimes[id] = expiry
 		cooldowns[id] = now + cooldown
-		if not isUtility then
+		if not isUtility or id == "flashPulse" then
 			ArenaManager.ClearSpawnProtection(player)
 		end
 		if id == "spinbot" then
@@ -945,6 +1030,9 @@ function CheatManager.Start()
 				return
 			end
 			activeTimes[id] = nil
+			if id == "stabilizer" then
+				charges.stabilizer = 0
+			end
 			if player.Parent ~= Players then
 				return
 			end
@@ -972,7 +1060,8 @@ function CheatManager.Start()
 		end)
 
 		return true,
-			(if isUtility then "Trace Jam" else (cheat :: CheatsConfig.Cheat).displayName) .. " activated.",
+			(if isUtility then CheatsConfig.Utilities[id].displayName else (cheat :: CheatsConfig.Cheat).displayName)
+				.. " activated.",
 			snapshot(player)
 	end
 
@@ -995,12 +1084,14 @@ function CheatManager.Start()
 		else
 			CheatManager.RestoreAllMovement()
 			InformationAbilities.ClearAll()
+			CombatAbilities.Clear()
 		end
 		if phase == "Intermission" then
 			table.clear(cheatedThisRound)
 			table.clear(activeUntilByUserId)
 			table.clear(cooldownUntilByUserId)
 			table.clear(usedUtilityByUserId)
+			table.clear(chargesByUserId)
 			for player, state in states do
 				table.clear(state.active)
 				state.revision += 1

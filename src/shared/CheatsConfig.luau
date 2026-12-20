@@ -1,6 +1,15 @@
 --!strict
 
-export type CheatId = "esp" | "bhop" | "silentAim" | "hitboxExpander" | "spinbot" | "ghostPing" | "falseSignal"
+export type CheatId =
+	"esp"
+	| "bhop"
+	| "silentAim"
+	| "hitboxExpander"
+	| "spinbot"
+	| "ghostPing"
+	| "falseSignal"
+	| "burstDash"
+	| "stabilizer"
 export type CheatIntensity = "closet" | "blatant"
 
 export type Cheat = {
@@ -27,6 +36,7 @@ export type Snapshot = {
 	activeDurations: { [string]: number },
 	utilityId: string,
 	utilityCharges: number,
+	charges: { [string]: number },
 }
 
 export type HitboxExpandSpec = {
@@ -139,6 +149,28 @@ local scripts: { Cheat } = {
 		counter = "Check movement; shots pass through it.",
 		isActivatable = true,
 	},
+	{
+		id = "burstDash",
+		displayName = "Burst Dash",
+		cost = 75,
+		description = "Two fast, short movement bursts per round.",
+		closetDescription = "Closet: 9-stud dash, two charges.",
+		blatantDescription = "Blatant: 12-stud dash, brighter trail.",
+		tell = "Sudden displacement and a visible trail.",
+		counter = "Hold cover and track the landing.",
+		isActivatable = true,
+	},
+	{
+		id = "stabilizer",
+		displayName = "Stabilizer",
+		cost = 100,
+		description = "Reduce recoil for four shots or three seconds.",
+		closetDescription = "Closet: 25% less recoil, 10s cooldown.",
+		blatantDescription = "Blatant: 55% less recoil, louder cue.",
+		tell = "Unusually stable aim between shots.",
+		counter = "Move unpredictably; spread still applies.",
+		isActivatable = true,
+	},
 }
 
 local byId: { [string]: Cheat } = {}
@@ -183,6 +215,13 @@ local spinbotByIntensity: { [CheatIntensity]: SpinbotSpec } = table.freeze({
 })
 
 local streakMultipliers: { number } = table.freeze({ 1.5, 2.0, 2.5 })
+local utilities: { [string]: { displayName: string, description: string } } = table.freeze({
+	traceJam = table.freeze({ displayName = "Trace Jam", description = "Hide from scans for 2s." }),
+	flashPulse = table.freeze({
+		displayName = "Flash Pulse",
+		description = "Brief visible distraction in line of sight.",
+	}),
+})
 
 local function getStreakMultiplier(streak: number): number
 	if streak <= 0 then
@@ -218,6 +257,16 @@ return table.freeze({
 	FalseSignalMaxDistance = 20,
 	TraceJamDuration = 2,
 	TraceJamCharges = 1,
+	Utilities = utilities,
+	BurstDashByIntensity = table.freeze({ closet = 9, blatant = 12 }),
+	BurstDashCharges = 2,
+	BurstDashCooldown = 3,
+	StabilizerRecoilScale = table.freeze({ closet = 0.75, blatant = 0.45 }),
+	StabilizerShots = 4,
+	StabilizerDuration = 3,
+	StabilizerCooldown = 10,
+	FlashPulseRange = 18,
+	FlashPulseDuration = 0.8,
 	BoostedWalkSpeed = 22,
 	BoostedJumpHeight = 12,
 	BoostedJumpPower = 65,

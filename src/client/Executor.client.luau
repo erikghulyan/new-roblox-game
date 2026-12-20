@@ -33,8 +33,10 @@ local remotes = ReplicatedStorage:WaitForChild("CheatRemotes")
 local purchase = remotes:WaitForChild("PurchaseCheat") :: RemoteFunction
 local setIntensity = remotes:WaitForChild("SetCheatIntensity") :: RemoteFunction
 local activateScript = remotes:WaitForChild("ActivateScript") :: RemoteFunction
+local selectUtility = remotes:WaitForChild("SelectUtility") :: RemoteFunction
 local abilityCue = remotes:WaitForChild("AbilityCue") :: RemoteEvent
 local pingReveal = remotes:WaitForChild("GhostPingReveal") :: RemoteEvent
+local flashPulse = remotes:WaitForChild("FlashPulseHit") :: RemoteEvent
 local getActive = remotes:WaitForChild("GetActiveCheats") :: RemoteFunction
 local changed = remotes:WaitForChild("ActiveCheatsChanged") :: RemoteEvent
 local coins = player:WaitForChild("leaderstats"):WaitForChild("Coins") :: IntValue
@@ -83,6 +85,7 @@ local busy = false
 local abilityBusy = false
 local utilityCharges = CheatsConfig.TraceJamCharges
 local utilityId = "traceJam"
+local charges: { [string]: number } = {}
 local abilityFeedback: { [string]: { text: string, expiresAt: number } } = {}
 local espCycleTimer = 0
 local highlights: { [Player]: Highlight } = {}
@@ -299,6 +302,16 @@ gui.Name = "FakeExecutor"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 10
 
+local flashOverlay = Instance.new("Frame")
+flashOverlay.Name = "FlashPulseOverlay"
+flashOverlay.Size = UDim2.fromScale(1, 1)
+flashOverlay.BackgroundColor3 = Color3.fromRGB(185, 216, 255)
+flashOverlay.BackgroundTransparency = 0.77
+flashOverlay.BorderSizePixel = 0
+flashOverlay.Visible = false
+flashOverlay.Parent = gui
+local flashToken = 0
+
 local function label(parent: Instance, name: string, value: string, size: number, color: Color3): TextLabel
 	local item = Instance.new("TextLabel")
 	item.Name = name
@@ -430,8 +443,13 @@ listLayout.Parent = scriptList
 
 local status = label(panel, "Status", "> Awaiting injection...", 14, currentTheme.accentColor)
 status.Position = UDim2.new(0, 14, 1, -40)
-status.Size = UDim2.new(1, -28, 0, 30)
+status.Size = UDim2.new(1, -185, 0, 30)
 status.TextWrapped = true
+local utilityButton, utilityStroke = button(panel, "UtilitySelection", "TRACE JAM")
+utilityButton.AnchorPoint = Vector2.new(1, 1)
+utilityButton.Position = UDim2.new(1, -12, 1, -9)
+utilityButton.Size = UDim2.fromOffset(155, 30)
+utilityButton.TextSize = 12
 local rows: { [string]: RowRefs } = {}
 
 local function updateRows()
@@ -460,6 +478,8 @@ local function updateRows()
 	end
 	slotsLabel.Text = string.format("SLOTS: %d / %d", activeCount, maxSlots)
 	slotsLabel.TextColor3 = if activeCount >= maxSlots then currentTheme.accentColor else currentTheme.mutedColor
+	local utility = CheatsConfig.Utilities[utilityId]
+	utilityButton.Text = if utility then "UTILITY: " .. string.upper(utility.displayName) else "UTILITY"
 
 	local phase = roundState:GetAttribute("Phase")
 	for _, cheat in CheatsConfig.Scripts do
@@ -517,6 +537,13 @@ local function updateAbilityHud()
 	local phase = roundState:GetAttribute("Phase")
 	local shouldShow = phase == "Firefight" and player:GetAttribute("KillcamActive") ~= true
 	abilityBar.Visible = shouldShow
+	local stabilizationActive = shouldShow
+		and (activeEnds.stabilizer or 0) > os.clock()
+		and (charges.stabilizer or 0) > 0
+	player:SetAttribute(
+		"LocalStabilizerScale",
+		if stabilizationActive then CheatsConfig.StabilizerRecoilScale[getIntensity("stabilizer")] else 1
+	)
 	if not shouldShow then
 		return
 	end
@@ -546,23 +573,31 @@ local function updateAbilityHud()
 		end
 		item.Size = UDim2.new(1 / count, -5, 1, 0)
 		local spec = CheatsConfig.ById[id]
-		local name = if isUtility
-			then "TRACE JAM"
+		local utilitySpec = CheatsConfig.Utilities[id]
+		local name = if isUtility and utilitySpec
+			then string.upper(utilitySpec.displayName)
 			elseif id == "spinbot" then "SPINBOT"
 			elseif spec then string.upper(spec.displayName)
 			else id
 		local remainingActive = math.max(0, (activeEnds[id] or 0) - now)
 		local remainingCooldown = math.max(0, (cooldownEnds[id] or 0) - now)
+		local remainingCharges = charges[id]
 		local ready = remainingActive <= 0
 			and remainingCooldown <= 0
 			and (not isUtility or utilityCharges > 0)
+			and (id ~= "burstDash" or (remainingCharges or 0) > 0)
 			and not abilityBusy
 		local feedback = abilityFeedback[id]
 		local detail = if feedback and feedback.expiresAt > now
 			then feedback.text
-			elseif remainingActive > 0 then string.format("ACTIVE %.1fs", remainingActive)
+			elseif remainingActive > 0 then string.format(
+				"ACTIVE %.1fs%s",
+				remainingActive,
+				if id == "stabilizer" then string.format(" / %d", remainingCharges or 0) else ""
+			)
 			elseif remainingCooldown > 0 then string.format("CD %.1fs", remainingCooldown)
 			elseif isUtility and utilityCharges <= 0 then "USED"
+			elseif id == "burstDash" then string.format("%d LEFT", remainingCharges or 0)
 			else if isUtility then "1 READY" else "READY"
 		item.Text = string.format("%s\n[%s] %s", name, InputDevice.GetPrompt(slot.prompt), detail)
 		item.TextColor3 = if ready or remainingActive > 0 then currentTheme.accentColor else currentTheme.mutedColor
@@ -601,6 +636,9 @@ local function applyTheme()
 	close.BackgroundColor3 = theme.buttonColor
 	close.TextColor3 = theme.accentColor
 	closeStroke.Color = theme.borderColor
+	utilityButton.BackgroundColor3 = theme.buttonColor
+	utilityButton.TextColor3 = theme.accentColor
+	utilityStroke.Color = theme.borderColor
 
 	for _, rowRefs in rows do
 		rowRefs.rowFrame.BackgroundColor3 = theme.rowColor
@@ -621,7 +659,7 @@ local function applySnapshot(snapshot: Snapshot)
 		return
 	end
 	if typeof(snapshot.revision) == "number" then
-		if snapshot.revision < revision then
+		if snapshot.revision <= revision then
 			return
 		end
 		revision = snapshot.revision
@@ -665,6 +703,10 @@ local function applySnapshot(snapshot: Snapshot)
 	utilityCharges = if typeof(snapshot.utilityCharges) == "number"
 		then math.max(0, math.floor(snapshot.utilityCharges))
 		else 0
+	if typeof(snapshot.charges) == "table" then
+		charges = snapshot.charges
+		player:SetAttribute("LocalStabilizerShots", charges.stabilizer or 0)
+	end
 	local now = os.clock()
 	if typeof(snapshot.cooldowns) == "table" then
 		table.clear(cooldownEnds)
@@ -852,7 +894,12 @@ local function tryActivate(slotIndex: number)
 		return
 	end
 	local now = os.clock()
-	if (activeEnds[id] or 0) > now or (cooldownEnds[id] or 0) > now or (slotIndex == 3 and utilityCharges <= 0) then
+	if
+		(activeEnds[id] or 0) > now
+		or (cooldownEnds[id] or 0) > now
+		or (slotIndex == 3 and utilityCharges <= 0)
+		or (id == "burstDash" and (charges.burstDash or 0) <= 0)
+	then
 		return
 	end
 	abilityBusy = true
@@ -875,9 +922,52 @@ local function tryActivate(slotIndex: number)
 end
 
 abilityCue.OnClientEvent:Connect(function(cue: string)
-	if cue == "spinbot" or cue == "ghostPing" or cue == "falseSignal" or cue == "traceJam" then
+	if
+		cue == "spinbot"
+		or cue == "ghostPing"
+		or cue == "falseSignal"
+		or cue == "traceJam"
+		or cue == "burstDash"
+		or cue == "stabilizer"
+		or cue == "flashPulse"
+	then
 		AudioHelper.Play(cue)
 	end
+end)
+
+flashPulse.OnClientEvent:Connect(function(duration: number)
+	if roundState:GetAttribute("Phase") ~= "Firefight" or player:GetAttribute("KillcamActive") == true then
+		return
+	end
+	flashToken += 1
+	local token = flashToken
+	flashOverlay.Visible = true
+	local noticeDuration = math.clamp(duration, 0, CheatsConfig.FlashPulseDuration)
+	task.delay(noticeDuration, function()
+		if flashToken == token then
+			flashOverlay.Visible = false
+		end
+	end)
+end)
+
+utilityButton.Activated:Connect(function()
+	if busy or roundState:GetAttribute("Phase") ~= "Prep" then
+		return
+	end
+	busy = true
+	local desired = if utilityId == "traceJam" then "flashPulse" else "traceJam"
+	local ok, accepted, message, result = pcall(function()
+		return selectUtility:InvokeServer(desired)
+	end)
+	busy = false
+	if ok and typeof(result) == "table" then
+		applySnapshot(result)
+		local spec = CheatsConfig.Utilities[utilityId]
+		status.Text = if accepted and spec then "> " .. spec.description else "> " .. tostring(message)
+	else
+		status.Text = "> ERR: Connection failed. Retry."
+	end
+	updateRows()
 end)
 
 pingReveal.OnClientEvent:Connect(function(positions: { Vector3 }, duration: number, mode: string)
@@ -990,7 +1080,7 @@ local function updatePhase()
 		panel.Visible = false
 	end
 	if phase == "Prep" then
-		status.Text = "> Free utility: Trace Jam (1 use/round)."
+		status.Text = "> Free utility: 1 use/round. Switch below."
 		table.clear(cooldownEnds)
 		table.clear(activeEnds)
 		table.clear(abilityFeedback)
@@ -1003,6 +1093,8 @@ local function updatePhase()
 	else
 		clearAllHighlights()
 		clearPingMarkers()
+		flashToken += 1
+		flashOverlay.Visible = false
 		espCycleTimer = 0
 	end
 	updateRows()
