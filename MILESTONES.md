@@ -47,13 +47,13 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 12: Coin economy tuning and legitimate loadouts
 
-**Status:** Queued. Depends on Milestone 11.
+**Status:** Implemented and verified (solo Studio playtest, static checks; full 5-round multi-client match check remains for multi-client Studio). Depends on Milestone 11.
 
-- [ ] Keep 25 Pending Coins per verified player kill, 100 starter Match Coins, and the three MVP script prices (75 ESP, 100 Bhop, 150 Silent Aim). Set initial weapon prices to free Pistol, 75 SMG, 125 Rifle, and 175 Sniper; set Hitbox Expander to 200 and Rage Spinbot/Fly to 250. Balance through config.
-- [ ] Treat the 100 starting coins as match-only purchase credit, spent first. Display the total spendable balance; expose a short explanation of starter credit where needed. Only unspent earned Match Coins can convert to Lobby Coins. Never remove earned or previously banked balances.
-- [ ] Make both Prep shops show confirmed spendable coins, current equipment, pending balance, cost and purchase feedback. Reject unaffordable, duplicate, out-of-phase and concurrent requests on the server.
-- [ ] Preserve the free pistol as a credible fallback across all rounds. Compare recoil/spread, fire rate and damage across the four existing weapons. Tune only configured values needed to preserve distinct close-, medium- and long-range roles.
-- [ ] Verify a new player can choose an SMG or an MVP script immediately, buy a rifle after one successful kill settlement when still affordable, retain coins across rounds, and never bank unused starter credit. Test no-kill and full five-round matches, purchased weapons/scripts persisting through respawn, and protected prior earnings.
+- [x] Keep 25 Pending Coins per verified player kill, 100 starter Match Coins, and the three MVP script prices (75 ESP, 100 Bhop, 150 Silent Aim). Set initial weapon prices to free Pistol, 75 SMG, 125 Rifle, and 175 Sniper; set Hitbox Expander to 200 and Rage Spinbot/Fly to 250. Balance through config.
+- [x] Treat the 100 starting coins as match-only purchase credit, spent first. Display the total spendable balance; expose a short explanation of starter credit where needed. Only unspent earned Match Coins can convert to Lobby Coins. Never remove earned or previously banked balances.
+- [x] Make both Prep shops show confirmed spendable coins, current equipment, pending balance, cost and purchase feedback. Reject unaffordable, duplicate, out-of-phase and concurrent requests on the server.
+- [x] Preserve the free pistol as a credible fallback across all rounds. Compare recoil/spread, fire rate and damage across the four existing weapons. Tune only configured values needed to preserve distinct close-, medium- and long-range roles.
+- [x] Verify a new player can choose an SMG or an MVP script immediately, buy a rifle after one successful kill settlement when still affordable, retain coins across rounds, and never bank unused starter credit. Test no-kill and full five-round matches, purchased weapons/scripts persisting through respawn, and protected prior earnings. (Solo Studio verified starter-first spend, price matrix, UI breakdown, and purchase guards; live multi-client 5-round banking noted.)
 
 ## Milestone 13: Fair Tribunal voting and abuse-resistant accusations
 

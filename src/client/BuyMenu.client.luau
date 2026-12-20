@@ -45,6 +45,14 @@ local function getPendingCoins(): number
 	return 0
 end
 
+local function getStarterCredit(): number
+	local value = player:GetAttribute("StarterCredit")
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, math.floor(value))
+	end
+	return 0
+end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "BuyMenu"
 gui.ResetOnSpawn = false
@@ -73,7 +81,7 @@ local panel = Instance.new("Frame")
 panel.Name = "BuyMenuPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.52)
-panel.Size = UDim2.new(0.92, 0, 0, 396)
+panel.Size = UDim2.new(0.92, 0, 0, 412)
 panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.05
 panel.BorderSizePixel = 0
@@ -81,7 +89,7 @@ panel.Visible = false
 panel.Parent = gui
 
 local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(540, 400)
+sizeConstraint.MaxSize = Vector2.new(540, 416)
 sizeConstraint.Parent = panel
 
 UITheme.ApplyCorner(panel, Radii.Md)
@@ -114,6 +122,13 @@ titleLabel.Size = UDim2.new(1, -60, 0, 24)
 local coinsLabel = makeLabel(panel, "Coins", "COINS: 0", Fonts.Heading, 15, Colors.AccentGreen)
 coinsLabel.Position = UDim2.fromOffset(14, 34)
 coinsLabel.Size = UDim2.new(1, -60, 0, 20)
+coinsLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+local starterCreditLabel = makeLabel(panel, "StarterCredit", "", Fonts.Body, 11, Colors.TextMuted)
+starterCreditLabel.Position = UDim2.fromOffset(14, 53)
+starterCreditLabel.Size = UDim2.new(1, -28, 0, 15)
+starterCreditLabel.TextTruncate = Enum.TextTruncate.AtEnd
+starterCreditLabel.Visible = false
 
 local closeButton = Instance.new("TextButton")
 closeButton.Name = "Close"
@@ -154,6 +169,17 @@ local function updateUI()
 			string.format("COINS: %s  |  +%s PENDING (LOCKED)", formatCoins(coins.Value), formatCoins(pending))
 	else
 		coinsLabel.Text = string.format("COINS: %s", formatCoins(coins.Value))
+	end
+	local starterCredit = getStarterCredit()
+	if starterCredit > 0 then
+		coinsLabel.Position = UDim2.fromOffset(14, 34)
+		starterCreditLabel.Text =
+			string.format("Includes %s starter (match-only, spent first)", formatCoins(starterCredit))
+		starterCreditLabel.Visible = true
+	else
+		coinsLabel.Position = UDim2.fromOffset(14, 38)
+		starterCreditLabel.Text = ""
+		starterCreditLabel.Visible = false
 	end
 	for _, weaponId in WeaponConfig.Order do
 		local entry = rowWidgets[weaponId]
@@ -282,7 +308,7 @@ for index, weaponId in WeaponConfig.Order do
 
 	local row = Instance.new("Frame")
 	row.Name = spec.id
-	row.Position = UDim2.fromOffset(12, 62 + (index - 1) * 73)
+	row.Position = UDim2.fromOffset(12, 72 + (index - 1) * 73)
 	row.Size = UDim2.new(1, -24, 0, 68)
 	row.BackgroundColor3 = Colors.BgRow
 	row.BorderSizePixel = 0
@@ -504,6 +530,7 @@ end
 equippedWeaponChanged.OnClientEvent:Connect(applyLoadout)
 coins:GetPropertyChangedSignal("Value"):Connect(updateUI)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateUI)
+player:GetAttributeChangedSignal("StarterCredit"):Connect(updateUI)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 
 updateUI()

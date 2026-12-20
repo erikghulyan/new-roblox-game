@@ -113,6 +113,21 @@ walletLabel.TextTruncate = Enum.TextTruncate.AtEnd
 walletLabel.Text = "0 Coins"
 walletLabel.Parent = walletPanel
 
+local walletStarterLabel = Instance.new("TextLabel")
+walletStarterLabel.Name = "WalletStarterText"
+walletStarterLabel.Size = UDim2.new(1, -16, 0, 14)
+walletStarterLabel.Position = UDim2.fromOffset(8, 24)
+walletStarterLabel.BackgroundTransparency = 1
+walletStarterLabel.Font = Fonts.Body
+walletStarterLabel.TextColor3 = Colors.TextMuted
+walletStarterLabel.TextSize = 10
+walletStarterLabel.TextXAlignment = Enum.TextXAlignment.Center
+walletStarterLabel.TextYAlignment = Enum.TextYAlignment.Center
+walletStarterLabel.TextTruncate = Enum.TextTruncate.AtEnd
+walletStarterLabel.Visible = false
+walletStarterLabel.Text = ""
+walletStarterLabel.Parent = walletPanel
+
 -- Round Settlement Banner (auto-hides after 5s)
 local settlementBanner = Instance.new("Frame")
 settlementBanner.Name = "SettlementBanner"
@@ -160,6 +175,7 @@ local coinsValue: IntValue? = nil
 local function updateWallet()
 	local confirmed = if coinsValue then readFiniteInt(coinsValue.Value, 0) else 0
 	local pending = readFiniteInt(player:GetAttribute("PendingCoins"), 0)
+	local starterCredit = readFiniteInt(player:GetAttribute("StarterCredit"), 0)
 	if pending > 0 then
 		walletLabel.Text = string.format(
 			'%s Coins  |  <font color="#FFCE56">+%s Pending</font>',
@@ -168,6 +184,22 @@ local function updateWallet()
 		)
 	else
 		walletLabel.Text = string.format("%s Coins", formatCoins(confirmed))
+	end
+	if starterCredit > 0 then
+		walletPanel.Size = UDim2.fromOffset(290, 42)
+		walletLabel.Size = UDim2.new(1, -16, 0, 20)
+		walletLabel.Position = UDim2.fromOffset(8, 4)
+		walletStarterLabel.Text =
+			string.format("%s starter credit (match-only, spent first)", formatCoins(starterCredit))
+		walletStarterLabel.Visible = true
+		settlementBanner.Position = UDim2.new(0.5, 0, 0, 162)
+	else
+		walletPanel.Size = UDim2.fromOffset(260, 32)
+		walletLabel.Size = UDim2.new(1, -16, 1, 0)
+		walletLabel.Position = UDim2.fromOffset(8, 0)
+		walletStarterLabel.Text = ""
+		walletStarterLabel.Visible = false
+		settlementBanner.Position = UDim2.new(0.5, 0, 0, 152)
 	end
 end
 
@@ -249,6 +281,7 @@ roundState:GetAttributeChangedSignal("RemainingTime"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundNumber"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundsPerMatch"):Connect(updateHud)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateWallet)
+player:GetAttributeChangedSignal("StarterCredit"):Connect(updateWallet)
 
 updateHud()
 updateWallet()

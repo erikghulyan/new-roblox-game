@@ -71,7 +71,7 @@ local scripts: { Cheat } = {
 	{
 		id = "hitboxExpander",
 		displayName = "Hitbox Expander",
-		cost = 600,
+		cost = 200,
 		description = "Enlarge enemy hitboxes server-side (subtle on killcam).",
 		closetDescription = "Closet: +0.9 head / +1.2 torso radius.",
 		blatantDescription = "Blatant: +2.2 head / +3.0 torso radius.",
@@ -79,7 +79,7 @@ local scripts: { Cheat } = {
 	{
 		id = "spinbot",
 		displayName = "Rage Spinbot / Fly",
-		cost = 2500,
+		cost = 250,
 		description = "High-chaos character spin and low-gravity hover.",
 		closetDescription = "Closet: Fast torso spin & 55% gravity lift.",
 		blatantDescription = "Blatant: Hyper spin & 82% low-gravity hover.",

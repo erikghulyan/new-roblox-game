@@ -236,11 +236,11 @@ function RoundManager.Start()
 			local connectedPlayers = Players:GetPlayers()
 			local bankedByUserId: { [string]: number } = {}
 			for _, player in connectedPlayers do
-				local coins = CoinsManager.GetMatchCoins(player)
-				if coins > 0 then
-					DataManager.AddLobbyCoins(player, coins)
+				local bankableCoins = CoinsManager.GetBankableMatchCoins(player)
+				if bankableCoins > 0 then
+					DataManager.AddLobbyCoins(player, bankableCoins)
 				end
-				bankedByUserId[tostring(player.UserId)] = coins
+				bankedByUserId[tostring(player.UserId)] = bankableCoins
 				DataManager.SavePlayer(player)
 			end
 

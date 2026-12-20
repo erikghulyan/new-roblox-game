@@ -39,6 +39,14 @@ local function getPendingCoins(): number
 	return 0
 end
 
+local function getStarterCredit(): number
+	local value = player:GetAttribute("StarterCredit")
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, math.floor(value))
+	end
+	return 0
+end
+
 local function formatCoins(amount: number): string
 	local rounded = math.max(0, math.floor(amount))
 	local raw = tostring(rounded)
@@ -204,7 +212,7 @@ close.Position = UDim2.new(1, -40, 0, 10)
 close.Size = UDim2.fromOffset(28, 26)
 close.Modal = true
 
-local balance = label(panel, "Balance", "", 15, currentTheme.accentColor)
+local balance = label(panel, "Balance", "", 14, currentTheme.accentColor)
 balance.Position = UDim2.fromOffset(14, 39)
 balance.Size = UDim2.new(1, -28, 0, 22)
 balance.TextTruncate = Enum.TextTruncate.AtEnd
@@ -237,12 +245,16 @@ local rows: { [string]: RowRefs } = {}
 
 local function updateRows()
 	local pending = getPendingCoins()
+	local starterCredit = getStarterCredit()
+	local balanceParts = { string.format("BALANCE: %s COINS", formatCoins(coins.Value)) }
 	if pending > 0 then
-		balance.Text =
-			string.format("BALANCE: %s COINS  |  +%s PENDING (LOCKED)", formatCoins(coins.Value), formatCoins(pending))
-	else
-		balance.Text = string.format("BALANCE: %s COINS", formatCoins(coins.Value))
+		table.insert(balanceParts, string.format("+%s PENDING (LOCKED)", formatCoins(pending)))
 	end
+	local balanceText = table.concat(balanceParts, "  |  ")
+	if starterCredit > 0 then
+		balanceText ..= string.format("  (%s starter, spent first)", formatCoins(starterCredit))
+	end
+	balance.Text = balanceText
 	if undetectedStreak <= 0 then
 		streakLabel.Text = "STREAK: 0 ROUNDS (1.0x)"
 		streakLabel.TextColor3 = currentTheme.mutedColor
@@ -469,6 +481,7 @@ end
 changed.OnClientEvent:Connect(applySnapshot)
 coins:GetPropertyChangedSignal("Value"):Connect(updateRows)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateRows)
+player:GetAttributeChangedSignal("StarterCredit"):Connect(updateRows)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 player:GetAttributeChangedSignal(CosmeticsConfig.AttributeNames.executorTheme):Connect(applyTheme)
 applyTheme()

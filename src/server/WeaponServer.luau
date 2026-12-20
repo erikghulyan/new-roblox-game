@@ -27,6 +27,7 @@ type WeaponState = {
 
 local WeaponServer = {}
 local states: { [Player]: WeaponState } = {}
+local purchaseLocks: { [Player]: boolean } = {}
 local started = false
 local spreadRng = Random.new()
 
@@ -310,6 +311,7 @@ function WeaponServer.Start()
 	Players.PlayerAdded:Connect(setup)
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		purchaseLocks[player] = nil
 	end)
 	for _, player in Players:GetPlayers() do
 		setup(player)
@@ -344,11 +346,7 @@ function WeaponServer.Start()
 		}
 	end
 
-	purchaseWeapon.OnServerInvoke = function(player: Player, weaponId: unknown): (boolean, string, WeaponId)
-		local state = states[player]
-		if player.Parent ~= Players or not state then
-			return false, "Player unavailable.", Config.DefaultWeaponId
-		end
+	local function handlePurchase(player: Player, state: WeaponState, weaponId: unknown): (boolean, string, WeaponId)
 		if roundState:GetAttribute("Phase") ~= "Prep" then
 			return false, "Weapon shop is only open during Prep.", state.equippedWeaponId
 		end
@@ -388,6 +386,20 @@ function WeaponServer.Start()
 		publish(player, state)
 		equippedChanged:FireClient(player, state.equippedWeaponId, table.clone(state.owned))
 		return true, weapon.displayName .. " purchased & equipped.", weapon.id
+	end
+
+	purchaseWeapon.OnServerInvoke = function(player: Player, weaponId: unknown): (boolean, string, WeaponId)
+		local state = states[player]
+		if player.Parent ~= Players or not state then
+			return false, "Player unavailable.", Config.DefaultWeaponId
+		end
+		if purchaseLocks[player] then
+			return false, "Purchase already in progress.", state.equippedWeaponId
+		end
+		purchaseLocks[player] = true
+		local ok, message, equippedId = handlePurchase(player, state, weaponId)
+		purchaseLocks[player] = nil
+		return ok, message, equippedId
 	end
 
 	reload.OnServerEvent:Connect(function(player: Player)

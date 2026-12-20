@@ -17,6 +17,11 @@ export type LedgerEntry = {
 	forfeited: boolean,
 }
 
+type WalletRecord = {
+	starterCredit: number,
+	earnedCoins: number,
+}
+
 type RoundLedger = {
 	roundKey: string,
 	open: boolean,
@@ -34,10 +39,12 @@ export type CheatOutcomeResolver = (
 local CoinsManager = {}
 local started = false
 
--- Authoritative confirmed Match Coins for the active match, keyed by UserId.
+-- Authoritative wallet split for the active match, keyed by UserId.
+-- starterCredit is match-only purchase credit (spent FIRST, NEVER banked to Lobby Coins).
+-- earnedCoins is confirmed settled earnings (banked to Lobby Coins at Match Summary).
 -- Retained across disconnect/rejoin within the same match so leaving cannot
--- farm starting coins or bypass forfeiture.
-local confirmedByUserId: { [number]: number } = {}
+-- farm starting credit or bypass forfeiture.
+local walletsByUserId: { [number]: WalletRecord } = {}
 local currentLedger: RoundLedger? = nil
 local settlementRemote: RemoteEvent? = nil
 
@@ -68,13 +75,23 @@ local function ensureEntry(ledger: RoundLedger, userId: number): LedgerEntry
 	return entry
 end
 
-local function getOrInitConfirmedBalance(userId: number): number
-	local balance = confirmedByUserId[userId]
-	if balance == nil then
-		balance = Config.StartingMatchCoins
-		confirmedByUserId[userId] = balance
+local function getOrInitWallet(userId: number): WalletRecord
+	local wallet = walletsByUserId[userId]
+	if not wallet then
+		wallet = {
+			starterCredit = Config.StartingMatchCoins,
+			earnedCoins = 0,
+		}
+		walletsByUserId[userId] = wallet
 	end
-	return balance
+	return wallet
+end
+
+local function totalSpendable(wallet: WalletRecord): number
+	if wallet.earnedCoins > Config.MaxCoins - wallet.starterCredit then
+		return Config.MaxCoins
+	end
+	return wallet.starterCredit + wallet.earnedCoins
 end
 
 local function getCoinsValue(player: Player): IntValue?
@@ -100,7 +117,8 @@ local function syncPlayerWallet(player: Player)
 		leaderstats.Parent = player
 	end
 
-	local confirmed = getOrInitConfirmedBalance(player.UserId)
+	local wallet = getOrInitWallet(player.UserId)
+	local spendable = totalSpendable(wallet)
 	local coins = leaderstats:FindFirstChild("Coins")
 	if not coins or not coins:IsA("IntValue") then
 		if coins then
@@ -108,10 +126,10 @@ local function syncPlayerWallet(player: Player)
 		end
 		local newCoins = Instance.new("IntValue")
 		newCoins.Name = "Coins"
-		newCoins.Value = confirmed
+		newCoins.Value = spendable
 		newCoins.Parent = leaderstats
 	else
-		coins.Value = confirmed
+		coins.Value = spendable
 	end
 
 	local pending = 0
@@ -121,6 +139,8 @@ local function syncPlayerWallet(player: Player)
 			pending = entry.pendingCoins
 		end
 	end
+	player:SetAttribute("StarterCredit", wallet.starterCredit)
+	player:SetAttribute("EarnedCoins", wallet.earnedCoins)
 	player:SetAttribute("PendingCoins", pending)
 end
 
@@ -131,11 +151,31 @@ local function initializePlayer(player: Player)
 	syncPlayerWallet(player)
 end
 
+-- Total confirmed spendable balance (starterCredit + earnedCoins).
 function CoinsManager.GetMatchCoins(player: Player): number
 	if not isConnectedPlayer(player) then
 		return 0
 	end
-	return getOrInitConfirmedBalance(player.UserId)
+	return totalSpendable(getOrInitWallet(player.UserId))
+end
+
+function CoinsManager.GetStarterCredit(player: Player): number
+	if not isConnectedPlayer(player) then
+		return 0
+	end
+	return getOrInitWallet(player.UserId).starterCredit
+end
+
+function CoinsManager.GetEarnedMatchCoins(player: Player): number
+	if not isConnectedPlayer(player) then
+		return 0
+	end
+	return getOrInitWallet(player.UserId).earnedCoins
+end
+
+-- Only unspent EARNED Match Coins may convert to Lobby Coins at Match Summary.
+function CoinsManager.GetBankableMatchCoins(player: Player): number
+	return CoinsManager.GetEarnedMatchCoins(player)
 end
 
 function CoinsManager.GetPendingCoins(player: Player): number
@@ -149,18 +189,26 @@ function CoinsManager.GetPendingCoins(player: Player): number
 	return if entry then entry.pendingCoins else 0
 end
 
+-- Spends match-only starterCredit FIRST, then earnedCoins.
 function CoinsManager.DeductMatchCoins(player: Player, amount: number): boolean
 	if not isConnectedPlayer(player) or not isValidPositiveInt(amount) then
 		return false
 	end
 	local coins = getCoinsValue(player)
-	local currentConfirmed = getOrInitConfirmedBalance(player.UserId)
-	if not coins or amount > currentConfirmed then
+	local wallet = getOrInitWallet(player.UserId)
+	local spendable = totalSpendable(wallet)
+	if not coins or amount > spendable then
 		return false
 	end
-	local nextConfirmed = currentConfirmed - amount
-	confirmedByUserId[player.UserId] = nextConfirmed
-	coins.Value = nextConfirmed
+
+	local fromStarter = math.min(wallet.starterCredit, amount)
+	local remainder = amount - fromStarter
+	wallet.starterCredit -= fromStarter
+	wallet.earnedCoins -= remainder
+
+	coins.Value = totalSpendable(wallet)
+	player:SetAttribute("StarterCredit", wallet.starterCredit)
+	player:SetAttribute("EarnedCoins", wallet.earnedCoins)
 	return true
 end
 
@@ -289,11 +337,13 @@ function CoinsManager.SettleRound(
 		entry.forfeited = forfeited
 		entry.pendingCoins = 0
 
-		local currentConfirmed = getOrInitConfirmedBalance(userId)
-		local nextConfirmed = if settledAmount > Config.MaxCoins - currentConfirmed
-			then Config.MaxCoins
-			else currentConfirmed + settledAmount
-		confirmedByUserId[userId] = nextConfirmed
+		local wallet = getOrInitWallet(userId)
+		if settledAmount > Config.MaxCoins - wallet.earnedCoins then
+			wallet.earnedCoins = Config.MaxCoins
+		else
+			wallet.earnedCoins += settledAmount
+		end
+		local nextSpendable = totalSpendable(wallet)
 
 		local player = Players:GetPlayerByUserId(userId)
 		if player and player.Parent == Players then
@@ -306,7 +356,7 @@ function CoinsManager.SettleRound(
 					settledAmount = settledAmount,
 					forfeited = forfeited,
 					reason = reason,
-					matchCoins = nextConfirmed,
+					matchCoins = nextSpendable,
 					wasAccused = wasAccused,
 				}
 				settlementRemote:FireClient(player, payload)
@@ -316,11 +366,14 @@ function CoinsManager.SettleRound(
 end
 
 function CoinsManager.ResetAllMatchCoins()
-	table.clear(confirmedByUserId)
+	table.clear(walletsByUserId)
 	currentLedger = nil
 
 	for _, player in Players:GetPlayers() do
-		confirmedByUserId[player.UserId] = Config.StartingMatchCoins
+		walletsByUserId[player.UserId] = {
+			starterCredit = Config.StartingMatchCoins,
+			earnedCoins = 0,
+		}
 		syncPlayerWallet(player)
 	end
 end
@@ -343,12 +396,19 @@ function CoinsManager.Start()
 	getWallet.Name = "GetWallet"
 	getWallet.Parent = remoteFolder
 
-	getWallet.OnServerInvoke = function(player: Player): { matchCoins: number, pendingCoins: number }
+	getWallet.OnServerInvoke = function(player: Player): {
+		matchCoins: number,
+		starterCredit: number,
+		earnedCoins: number,
+		pendingCoins: number,
+	}
 		if not isConnectedPlayer(player) then
-			return { matchCoins = 0, pendingCoins = 0 }
+			return { matchCoins = 0, starterCredit = 0, earnedCoins = 0, pendingCoins = 0 }
 		end
 		return {
 			matchCoins = CoinsManager.GetMatchCoins(player),
+			starterCredit = CoinsManager.GetStarterCredit(player),
+			earnedCoins = CoinsManager.GetEarnedMatchCoins(player),
 			pendingCoins = CoinsManager.GetPendingCoins(player),
 		}
 	end

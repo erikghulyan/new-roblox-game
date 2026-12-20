@@ -40,6 +40,7 @@ local SPINBOT_FORCE_NAME = "SpinbotLift"
 local CheatManager = {}
 local started = false
 local states: { [Player]: PlayerState } = {}
+local purchaseLocks: { [Player]: boolean } = {}
 local cheatedThisRound: { [number]: boolean } = {}
 local undetectedStreaks: { [number]: number } = {}
 local movement: { [Humanoid]: MovementStats } = {}
@@ -556,6 +557,7 @@ function CheatManager.Start()
 		end
 		clearSpinState(player)
 		states[player] = nil
+		purchaseLocks[player] = nil
 		undetectedStreaks[player.UserId] = nil
 		local stale: { Humanoid } = {}
 		for humanoid in movement do
@@ -571,10 +573,7 @@ function CheatManager.Start()
 		setupPlayer(player)
 	end
 
-	purchase.OnServerInvoke = function(player: Player, id: unknown): (boolean, string, Snapshot)
-		if player.Parent ~= Players then
-			return false, "Player unavailable.", emptySnapshot()
-		end
+	local function handlePurchase(player: Player, id: unknown): (boolean, string, Snapshot)
 		if roundState:GetAttribute("Phase") ~= "Prep" then
 			return false, "Injection window closed.", snapshot(player)
 		end
@@ -594,6 +593,19 @@ function CheatManager.Start()
 		cheatedThisRound[player.UserId] = true
 		fireChanged(player)
 		return true, cheat.displayName .. " injected.", snapshot(player)
+	end
+
+	purchase.OnServerInvoke = function(player: Player, id: unknown): (boolean, string, Snapshot)
+		if player.Parent ~= Players then
+			return false, "Player unavailable.", emptySnapshot()
+		end
+		if purchaseLocks[player] then
+			return false, "Injection already in progress.", snapshot(player)
+		end
+		purchaseLocks[player] = true
+		local ok, message, nextSnapshot = handlePurchase(player, id)
+		purchaseLocks[player] = nil
+		return ok, message, nextSnapshot
 	end
 
 	setIntensity.OnServerInvoke = function(
