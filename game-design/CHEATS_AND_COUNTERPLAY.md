@@ -1,6 +1,6 @@
 # Cheat design and counterplay
 
-Status: design recommendations for review after Milestone 11. Existing five scripts remain the playable baseline.
+Status: design reference. [Milestones 18–20](../MILESTONES.md#milestone-18-existing-script-counterplay-and-meaningful-loadout-limits) authorize the existing-script counterplay pass and selected new abilities. Milestone 24 authorizes a private 5v5 prototype. Other ideas require owner review.
 
 ## Inspiration
 
@@ -14,11 +14,11 @@ Use the underlying idea of readable ability interactions and loadout adaptation 
 - A stronger Blatant setting should be more detectable through its actual behavior. Closet settings should require skill and provide a smaller advantage.
 - Keep evidence consistent between live combat and server-recorded replay. A viewer should be able to distinguish information, aim assistance and movement anomalies, while uncertainty remains possible.
 - All mechanical effects stay bounded by configurable server rules. Own purchases are private and server validated; other players can infer effects by observing them.
-- Avoid ability combinations that deny every reasonable response. Trial a maximum of two equipped scripts per round and a shared budget before opening additional slots. This is a proposed balancing change.
+- Avoid ability combinations that deny every reasonable response. Milestone 18 enforces a maximum of two purchased scripts per round and uses the shared Match Coins budget. Additional slots remain a future proposal.
 
 ## Existing catalog and counterplay proposals
 
-These clues and counters are future design work unless already implemented in the code.
+These clues and counters describe design direction. Follow the exact scope and initial tuning values in the approved milestones. The prices in this table describe the Milestone 11 baseline before Milestone 12 retunes the two advanced scripts.
 
 | Existing script | Current cost | Advantage | Observable clue | Proposed counter or limitation |
 | --- | ---: | --- | --- | --- |
@@ -32,7 +32,7 @@ The current expensive scripts are likely unreachable or dominant at certain earn
 
 ## Original expansion candidates
 
-Introduce a small set only after the current five feel balanced. Suggested designs:
+Milestones 19–20 queue a small set after the existing-script counterplay pass. The following concepts are elaborated in those milestones:
 
 | Candidate | Benefit | Tell | Counter / constraint |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ Introduce a small set only after the current five feel balanced. Suggested desig
 | False Signal | Place a temporary false silhouette/footstep signal | Repeating animation and subtle flicker | Check movement patterns and real line of sight; short duration |
 | Burst Dash | One short movement burst | Distinct sound and motion trail | Miss the burst timing, maintain cover; limited charges |
 | Stabilizer | Reduce recoil for a few shots | Unusually tight repeated shot pattern | Cooldown and finite charges; normal damage rules remain |
-| Trace Jam | Short-lived counter-utility that conceals one reveal | Local distortion effect | Charge limit; does not hide a player's health or make them invulnerable |
+| Trace Jam | Short-lived legitimate counter-utility that conceals one reveal | Local distortion effect | Charge limit; does not hide a player's health or make them invulnerable |
 
 Design new abilities around distinct decisions, sound and readable effects. Never make a scripted advantage equivalent to unrestricted aim, unlimited speed, or invulnerability. Avoid selling superior permanent combat power.
 
@@ -48,7 +48,7 @@ Design new abilities around distinct decisions, sound and readable effects. Neve
 
 - **Core FFA:** 6–10 players, fast respawns and post-round Tribunal. One queue at launch.
 - **Duel / training:** Solo practice and small-group calibration of legit shooting, counters and replay clues.
-- **5v5 team mode:** Later experiment with team objectives, team-aware targeting, flag eligibility and team-based scoring. Keep the current FFA code and map as the initial test baseline.
+- **5v5 team mode:** Milestone 24 implements a private prototype with team-aware targeting, team scoring and shared Tribunal rules. Public matchmaking requires owner approval; keep FFA as the default and regression baseline.
 - **High-risk rotating event:** More script slots or larger temporary budgets in a separate limited-time ruleset. Maintain the same evidence/settlement principles.
 
 Each mode requires a distinct player decision and enough population to fill lobbies. Avoid building nine queues before the core game retains players.
