@@ -7,6 +7,8 @@ local Workspace = game:GetService("Workspace")
 
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local Config = require(ReplicatedStorage.Shared.Config)
+local DataManager = require(script.Parent.DataManager)
+local MatchStats = require(script.Parent.MatchStats)
 local PointsManager = require(script.Parent.PointsManager)
 
 type CheatIntensity = CheatsConfig.CheatIntensity
@@ -185,6 +187,8 @@ function CheatManager.OnRoundResolved(accusedUserId: number?, outcome: string?)
 			else
 				local nextStreak = (undetectedStreaks[player.UserId] or 0) + 1
 				undetectedStreaks[player.UserId] = nextStreak
+				MatchStats.RecordUndetectedRound(player)
+				DataManager.RecordBestStreak(player, nextStreak)
 				local mult = CheatsConfig.GetStreakMultiplier(nextStreak)
 				if player.UserId == accusedUserId and outcome == "UNDETECTED" then
 					local extra = math.round((mult - 1) * Config.TribunalUndetectedReward)

@@ -1,6 +1,6 @@
 --!strict
 
-export type Phase = "Intermission" | "Prep" | "Firefight" | "Tribunal"
+export type Phase = "Intermission" | "Prep" | "Firefight" | "Tribunal" | "MatchSummary"
 export type TribunalStage = "Replay" | "Voting" | "Verdict"
 export type TribunalOutcome = "EXPOSED" | "SKILL ISSUE" | "UNDETECTED" | "LEGIT"
 export type PadVote = "BAN" | "LEGIT" | "NONE"
@@ -33,13 +33,17 @@ local phaseDurations: { [Phase]: number } = {
 	Prep = 10,
 	Firefight = 60,
 	Tribunal = 28,
+	MatchSummary = 15,
 }
 
 return table.freeze({
 	PhaseOrder = table.freeze(phaseOrder),
 	PhaseDurations = table.freeze(phaseDurations),
+	RoundsPerMatch = 5,
 	StartingPoints = 100,
+	StartingLobbyPoints = 0,
 	MaxPoints = 2 ^ 53 - 1,
+	MatchPodiumOrigin = Vector3.new(0, 200, 1720),
 	RespawnDelay = 3,
 	NonCombatRespawnDelay = 1,
 	KillcamSampleHz = 20,

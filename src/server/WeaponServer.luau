@@ -8,6 +8,7 @@ local Config = require(ReplicatedStorage.Shared.WeaponConfig)
 local SharedConfig = require(ReplicatedStorage.Shared.Config)
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local CheatManager = require(script.Parent.CheatManager)
+local MatchStats = require(script.Parent.MatchStats)
 local PointsManager = require(script.Parent.PointsManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
@@ -477,6 +478,7 @@ function WeaponServer.Start()
 			hitmarker:FireClient(shooter, headshot, eliminated, damage, hitPosition)
 			if eliminated then
 				PointsManager.AddPoints(shooter, Config.EliminationPoints)
+				MatchStats.RecordKill(shooter)
 				local victim = Players:GetPlayerFromCharacter(target)
 				local victimName = if victim then victim.Name else humanoid.DisplayName
 				killFeed:FireAllClients({
@@ -486,6 +488,7 @@ function WeaponServer.Start()
 					headshot = headshot,
 				})
 				if victim then
+					MatchStats.RecordDeath(victim)
 					TribunalManager.OnPlayerEliminated(shooter, victim)
 				end
 			end

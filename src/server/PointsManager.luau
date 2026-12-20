@@ -40,6 +40,22 @@ local function isValidAmount(amount: number): boolean
 	return typeof(amount) == "number" and amount > 0 and amount <= Config.MaxPoints and amount % 1 == 0
 end
 
+function PointsManager.GetPoints(player: Player): number
+	local points = getPoints(player)
+	return if points then points.Value else 0
+end
+
+function PointsManager.ResetAllMatchCash()
+	for _, player in Players:GetPlayers() do
+		initializePlayer(player)
+		local leaderstats = player:FindFirstChild("leaderstats")
+		local points = if leaderstats then leaderstats:FindFirstChild("Points") else nil
+		if points and points:IsA("IntValue") then
+			points.Value = Config.StartingPoints
+		end
+	end
+end
+
 function PointsManager.AddPoints(player: Player, amount: number): boolean
 	local points = getPoints(player)
 	if not points or not isValidAmount(amount) or amount > Config.MaxPoints - points.Value then

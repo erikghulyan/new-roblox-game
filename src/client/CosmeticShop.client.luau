@@ -18,7 +18,14 @@ local purchaseCosmetic = cosmeticRemotes:WaitForChild("PurchaseCosmetic") :: Rem
 local equipCosmetic = cosmeticRemotes:WaitForChild("EquipCosmetic") :: RemoteFunction
 local getCosmetics = cosmeticRemotes:WaitForChild("GetCosmetics") :: RemoteFunction
 local cosmeticsChanged = cosmeticRemotes:WaitForChild("CosmeticsChanged") :: RemoteEvent
-local points = player:WaitForChild("leaderstats"):WaitForChild("Points") :: IntValue
+
+local function getLobbyPoints(): number
+	local value = player:GetAttribute("LobbyPoints")
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return math.max(0, math.floor(value))
+	end
+	return 0
+end
 
 local bgColor = Color3.fromRGB(18, 21, 27)
 local rowColor = Color3.fromRGB(24, 29, 38)
@@ -138,7 +145,7 @@ local titleLabel = makeLabel(panel, "Title", "COSMETIC SHOP", Enum.Font.GothamBo
 titleLabel.Position = UDim2.fromOffset(14, 10)
 titleLabel.Size = UDim2.new(1, -60, 0, 24)
 
-local pointsLabel = makeLabel(panel, "Points", "POINTS: 0 PTS", Enum.Font.GothamBold, 15, accentGreen)
+local pointsLabel = makeLabel(panel, "Points", "LOBBY POINTS: 0 PTS", Enum.Font.GothamBold, 15, accentGreen)
 pointsLabel.Position = UDim2.fromOffset(14, 34)
 pointsLabel.Size = UDim2.new(1, -60, 0, 20)
 
@@ -216,7 +223,7 @@ local function formatPrice(cost: number): string
 end
 
 local function updateUI()
-	pointsLabel.Text = string.format("POINTS: %d PTS", points.Value)
+	pointsLabel.Text = string.format("LOBBY POINTS: %d PTS", getLobbyPoints())
 
 	for _, category in CosmeticsConfig.CategoryOrder do
 		local tab = tabWidgets[category]
@@ -248,7 +255,7 @@ local function updateUI()
 
 		local isEquipped = categoryEquipped == entry.id
 		local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true) or entry.cost <= 0
-		local canAfford = points.Value >= entry.cost
+		local canAfford = getLobbyPoints() >= entry.cost
 
 		if isEquipped then
 			row.stroke.Color = accentGreen
@@ -594,7 +601,7 @@ local function updatePhase()
 end
 
 cosmeticsChanged.OnClientEvent:Connect(applySnapshot)
-points:GetPropertyChangedSignal("Value"):Connect(updateUI)
+player:GetAttributeChangedSignal("LobbyPoints"):Connect(updateUI)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 
 updateUI()

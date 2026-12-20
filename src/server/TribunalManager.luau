@@ -11,6 +11,7 @@ local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
 local ArenaManager = require(script.Parent.ArenaManager)
 local CheatManager = require(script.Parent.CheatManager)
 local CosmeticManager = require(script.Parent.CosmeticManager)
+local MatchStats = require(script.Parent.MatchStats)
 local PointsManager = require(script.Parent.PointsManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 
@@ -1163,6 +1164,7 @@ function TribunalManager.RunTribunal(roundState: Folder)
 	if outcome == "EXPOSED" then
 		pendingPunishments[accusedUserId] = nextPunishment()
 		if accusedPlayer.Parent == Players then
+			MatchStats.RecordBanReceived(accusedPlayer)
 			local currentPoints = getPlayerPoints(accusedPlayer)
 			if currentPoints > 0 then
 				PointsManager.DeductPoints(accusedPlayer, math.min(Config.TribunalExposedPenalty, currentPoints))
@@ -1171,6 +1173,7 @@ function TribunalManager.RunTribunal(roundState: Folder)
 		for voter, vote in lastVotes do
 			if voter.Parent == Players and vote == "BAN" then
 				PointsManager.AddPoints(voter, Config.TribunalCorrectVoteReward)
+				MatchStats.RecordCorrectBan(voter)
 			end
 		end
 		local flaggers = flagsBySuspect[accusedUserId]
@@ -1186,6 +1189,8 @@ function TribunalManager.RunTribunal(roundState: Folder)
 		pendingBuiltDifferent[accusedUserId] = true
 		if accusedPlayer.Parent == Players then
 			PointsManager.AddPoints(accusedPlayer, Config.TribunalFalseBanReward)
+			MatchStats.RecordFalseBanSurvived(accusedPlayer)
+			MatchStats.RecordBanReceived(accusedPlayer)
 		end
 		for voter, vote in lastVotes do
 			if voter.Parent == Players then

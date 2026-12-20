@@ -1,5 +1,7 @@
 --!strict
 
+local DataManager = require(script.Parent.DataManager)
+local MatchStats = require(script.Parent.MatchStats)
 local PointsManager = require(script.Parent.PointsManager)
 local RoundManager = require(script.Parent.RoundManager)
 local ArenaManager = require(script.Parent.ArenaManager)
@@ -9,6 +11,8 @@ local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TribunalManager = require(script.Parent.TribunalManager)
 local WeaponServer = require(script.Parent.WeaponServer)
 
+DataManager.Start()
+MatchStats.Start()
 PointsManager.Start()
 RoundManager.Start()
 ArenaManager.Start()

@@ -4,7 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
-local PointsManager = require(script.Parent.PointsManager)
+local DataManager = require(script.Parent.DataManager)
 
 type CosmeticCategory = CosmeticsConfig.CosmeticCategory
 type CosmeticCatalogEntry = CosmeticsConfig.CosmeticCatalogEntry
@@ -75,6 +75,25 @@ local function ensurePlayerState(player: Player): CosmeticsSnapshot
 	end
 
 	local state = createDefaultState()
+	local profile = DataManager.GetProfile(player)
+	for _, category in CosmeticsConfig.CategoryOrder do
+		local catalog = CosmeticsConfig.ItemsByCategoryAndId[category]
+		local profileOwned = profile.unlockedCosmetics[category]
+		if profileOwned then
+			for itemId, flag in profileOwned do
+				if typeof(itemId) == "string" and flag == true and catalog[itemId] ~= nil then
+					state.owned[category][itemId] = true
+				end
+			end
+		end
+	end
+	for _, category in CosmeticsConfig.CategoryOrder do
+		local eqId = profile.equippedCosmetics[category]
+		if typeof(eqId) == "string" and state.owned[category][eqId] == true then
+			state.equipped[category] = eqId
+		end
+	end
+
 	states[player] = state
 	syncPlayerAttributes(player, state)
 	return state
@@ -220,14 +239,15 @@ function CosmeticManager.Start()
 		end
 
 		if item.cost > 0 then
-			if not PointsManager.DeductPoints(player, item.cost) then
-				return false, "Insufficient points.", cloneSnapshot(state)
+			if not DataManager.DeductLobbyPoints(player, item.cost) then
+				return false, "Insufficient Lobby Points.", cloneSnapshot(state)
 			end
 		end
 
 		state.owned[validCategory][item.id] = true
 		state.equipped[validCategory] = item.id
 		state.revision += 1
+		DataManager.SetCosmetics(player, state.owned, state.equipped)
 		syncPlayerAttributes(player, state)
 
 		local snap = cloneSnapshot(state)
@@ -265,6 +285,7 @@ function CosmeticManager.Start()
 
 		state.equipped[validCategory] = item.id
 		state.revision += 1
+		DataManager.SetCosmetics(player, state.owned, state.equipped)
 		syncPlayerAttributes(player, state)
 
 		local snap = cloneSnapshot(state)

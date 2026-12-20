@@ -5,6 +5,10 @@
 - Edit all game code exclusively in local `src/` `.luau` files, synced into Roblox Studio through Rojo.
 - Never create or edit synced scripts directly inside Roblox Studio via MCP.
 
+## Game design reference
+
+- Always read `GAME_DESIGN.md` in the repository root before designing or modifying UI, audio, or gameplay features to stay aligned with the game's premise, tone, and visual/audio direction.
+
 ## Roblox Studio MCP
 
 Use Roblox Studio MCP only for these operations:
