@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local TribunalManager = require(script.Parent.TribunalManager)
 type Phase = Config.Phase
 
 local RoundManager = {}
@@ -41,7 +42,16 @@ function RoundManager.Start()
 	task.spawn(function()
 		while true do
 			for _, phase in Config.PhaseOrder do
-				runPhase(state, phase)
+				if phase == "Tribunal" then
+					if TribunalManager.ShouldRunTribunal() then
+						state:SetAttribute("Phase", "Tribunal")
+						TribunalManager.RunTribunal(state)
+					else
+						print("[RoundManager] Tribunal skipped (0 suspects flagged)")
+					end
+				else
+					runPhase(state, phase)
+				end
 			end
 		end
 	end)

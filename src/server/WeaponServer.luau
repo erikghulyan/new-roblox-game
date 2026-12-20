@@ -7,7 +7,9 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
 local CheatManager = require(script.Parent.CheatManager)
 local PointsManager = require(script.Parent.PointsManager)
+local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
+local TribunalManager = require(script.Parent.TribunalManager)
 
 type WeaponState = { ammo: number, lastShot: number, reloading: boolean }
 
@@ -223,6 +225,7 @@ function WeaponServer.Start()
 		-- A small virtual muzzle offset gives the starter rifle a visible tracer without a viewmodel.
 		local muzzle = origin - Vector3.new(0, 0.65, 0) + direction * 0.4
 		effect:FireAllClients(muzzle, impact)
+		ReplayRecorder.RecordShot(player, direction, muzzle, impact)
 
 		if result then
 			for _, target in targets do
@@ -238,6 +241,10 @@ function WeaponServer.Start()
 							hitmarker:FireClient(player, headshot, eliminated)
 							if eliminated then
 								PointsManager.AddPoints(player, Config.EliminationPoints)
+								local victim = Players:GetPlayerFromCharacter(target)
+								if victim then
+									TribunalManager.OnPlayerEliminated(player, victim)
+								end
 							end
 						end
 					end

@@ -204,29 +204,68 @@ shotEffect.OnClientEvent:Connect(function(origin: Vector3, impact: Vector3)
 	Debris:AddItem(tracer, 0.18)
 end)
 
-local function updatePhase()
-	combat = roundState:GetAttribute("Phase") == "Firefight"
+local function updateState()
+	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
+	local killcamActive = player:GetAttribute("KillcamActive") == true
+	local flagMenuOpen = player:GetAttribute("FlagMenuOpen") == true
+	local tribunalReplayActive = player:GetAttribute("TribunalReplayActive") == true
+
+	combat = inFirefight and not killcamActive and not flagMenuOpen
 	context.Enabled = combat
-	gui.Enabled = combat
-	nextShot = 0
-	markerGeneration += 1
-	marker.Visible = false
-	if combat then
-		player.CameraMinZoomDistance = originalMinZoom
-		player.CameraMaxZoomDistance = originalMaxZoom
-		player.CameraMode = Enum.CameraMode.LockFirstPerson
-		UserInputService.MouseIconEnabled = false
+	gui.Enabled = inFirefight and not killcamActive
+
+	if not combat then
+		nextShot = 0
+	end
+
+	if killcamActive then
+		markerGeneration += 1
+		marker.Visible = false
+	end
+
+	local camera = Workspace.CurrentCamera
+	if inFirefight then
+		if not killcamActive then
+			player.CameraMinZoomDistance = originalMinZoom
+			player.CameraMaxZoomDistance = originalMaxZoom
+			player.CameraMode = Enum.CameraMode.LockFirstPerson
+			UserInputService.MouseIconEnabled = flagMenuOpen
+			if camera then
+				camera.CameraType = Enum.CameraType.Custom
+				local character = player.Character
+				local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+				if humanoid and humanoid.Health > 0 then
+					camera.CameraSubject = humanoid
+				end
+			end
+		end
 	else
+		markerGeneration += 1
+		marker.Visible = false
 		player.CameraMode = Enum.CameraMode.Classic
 		player.CameraMaxZoomDistance = math.max(originalMaxZoom, 6)
 		player.CameraMinZoomDistance = math.max(originalMinZoom, 6)
 		UserInputService.MouseIconEnabled = true
+		if camera and not tribunalReplayActive then
+			camera.CameraType = Enum.CameraType.Custom
+			local character = player.Character
+			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			if humanoid then
+				camera.CameraSubject = humanoid
+			end
+		end
 	end
 end
 
 player:GetAttributeChangedSignal("WeaponAmmo"):Connect(updateAmmo)
 player:GetAttributeChangedSignal("WeaponReloading"):Connect(updateAmmo)
-roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
+player:GetAttributeChangedSignal("KillcamActive"):Connect(updateState)
+player:GetAttributeChangedSignal("FlagMenuOpen"):Connect(updateState)
+player:GetAttributeChangedSignal("TribunalReplayActive"):Connect(updateState)
+roundState:GetAttributeChangedSignal("Phase"):Connect(updateState)
+player.CharacterAdded:Connect(function()
+	task.defer(updateState)
+end)
 updateAmmo()
-updatePhase()
+updateState()
 gui.Parent = player:WaitForChild("PlayerGui")

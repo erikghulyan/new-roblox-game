@@ -12,7 +12,9 @@ type MovementStats = { walkSpeed: number, jumpPower: number, jumpHeight: number 
 local CheatManager = {}
 local started = false
 local states: { [Player]: Snapshot } = {}
+local cheatedThisRound: { [number]: boolean } = {}
 local movement: { [Humanoid]: MovementStats } = {}
+local diedConnections: { [Humanoid]: RBXScriptConnection } = {}
 local characterConnections: { [Player]: RBXScriptConnection } = {}
 
 local function stateFor(player: Player): Snapshot
@@ -34,14 +36,67 @@ function CheatManager.HasCheat(player: Player, id: string): boolean
 	return state ~= nil and state.active[id] == true
 end
 
+function CheatManager.WasCheating(playerOrUserId: Player | number): boolean
+	if typeof(playerOrUserId) == "number" then
+		if cheatedThisRound[playerOrUserId] == true then
+			return true
+		end
+		local player = Players:GetPlayerByUserId(playerOrUserId)
+		if player then
+			local state = states[player]
+			if state then
+				for _, active in state.active do
+					if active then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	if cheatedThisRound[playerOrUserId.UserId] == true then
+		return true
+	end
+	local state = states[playerOrUserId]
+	if state then
+		for _, active in state.active do
+			if active then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function clearMovementTracking(humanoid: Humanoid)
+	local diedConnection = diedConnections[humanoid]
+	if diedConnection then
+		diedConnection:Disconnect()
+		diedConnections[humanoid] = nil
+	end
+	movement[humanoid] = nil
+end
+
 local function restoreMovement(humanoid: Humanoid)
 	local old = movement[humanoid]
+	clearMovementTracking(humanoid)
 	if old then
 		humanoid.WalkSpeed = old.walkSpeed
 		humanoid.JumpPower = old.jumpPower
 		humanoid.JumpHeight = old.jumpHeight
-		movement[humanoid] = nil
 	end
+end
+
+function CheatManager.RestoreAllMovement()
+	local humanoids: { Humanoid } = {}
+	for humanoid in movement do
+		table.insert(humanoids, humanoid)
+	end
+	for _, humanoid in humanoids do
+		restoreMovement(humanoid)
+	end
+	table.clear(movement)
 end
 
 local function boostMovement(humanoid: Humanoid)
@@ -51,6 +106,11 @@ local function boostMovement(humanoid: Humanoid)
 			jumpPower = humanoid.JumpPower,
 			jumpHeight = humanoid.JumpHeight,
 		}
+	end
+	if not diedConnections[humanoid] then
+		diedConnections[humanoid] = humanoid.Died:Connect(function()
+			clearMovementTracking(humanoid)
+		end)
 	end
 	humanoid.WalkSpeed = CheatsConfig.BoostedWalkSpeed
 	humanoid.JumpHeight = CheatsConfig.BoostedJumpHeight
@@ -78,7 +138,13 @@ function CheatManager.Start()
 
 	local function applyCharacter(player: Player, character: Model)
 		local humanoid = character:WaitForChild("Humanoid", 5)
-		if humanoid and humanoid:IsA("Humanoid") and player.Character == character and player.Parent == Players then
+		if
+			humanoid
+			and humanoid:IsA("Humanoid")
+			and humanoid.Health > 0
+			and player.Character == character
+			and player.Parent == Players
+		then
 			if roundState:GetAttribute("Phase") == "Firefight" and CheatManager.HasCheat(player, "bhop") then
 				boostMovement(humanoid)
 			end
@@ -103,10 +169,14 @@ function CheatManager.Start()
 			characterConnections[player] = nil
 		end
 		states[player] = nil
+		local stale: { Humanoid } = {}
 		for humanoid in movement do
 			if humanoid.Parent == player.Character or humanoid.Parent == nil then
-				restoreMovement(humanoid)
+				table.insert(stale, humanoid)
 			end
+		end
+		for _, humanoid in stale do
+			restoreMovement(humanoid)
 		end
 	end)
 	for _, player in Players:GetPlayers() do
@@ -133,6 +203,7 @@ function CheatManager.Start()
 		end
 		state.active[cheat.id] = true
 		state.revision += 1
+		cheatedThisRound[player.UserId] = true
 		return true, cheat.displayName .. " injected.", snapshot(player)
 	end
 
@@ -149,11 +220,10 @@ function CheatManager.Start()
 				end
 			end
 		else
-			for humanoid in movement do
-				restoreMovement(humanoid)
-			end
+			CheatManager.RestoreAllMovement()
 		end
 		if phase == "Intermission" then
+			table.clear(cheatedThisRound)
 			for player, state in states do
 				table.clear(state.active)
 				state.revision += 1
