@@ -22,3 +22,16 @@
 ## Milestone 6: Arena Polish & Lobby Point Sinks
 - **Simple FFA Arena:** Ensure clean cover, sightlines, and spawn points that avoid spawn-trapping.
 - **Cosmetic Shop (Lobby/Intermission):** Let players spend banked points on cosmetic-only unlocks (custom Ban Hammer models/colors, custom "BANNED" elimination effects, and Executor UI themes).
+
+## Milestone 7: Expanded Scripts, Cheat Sliders & Undetected Streaks
+- **New Fake Executor Scripts (`CheatsConfig.luau` + `CheatManager.luau` + `WeaponServer.luau`):**
+  - **Hitbox Expander ($600):** Server-side enlarged hit-check radius around enemy heads/torsos (low risk, subtle on killcam).
+  - **Rage Spinbot / Low-Gravity Fly ($2,500):** High-chaos hail-mary script (fast character spin + boosted air control/hover, impossible to hide).
+- **Closet vs. Blatant Toggle:** Let buyers toggle a script's intensity in the Executor UI (e.g., Silent Aim FOV `8°` Closet vs. `22°` Blatant) for risk/reward tuning.
+- **Undetected Streak System:** Track consecutive rounds a player cheats without getting banned. Surviving increases their round-end cash multiplier (`1.5x` -> `2.0x` -> `2.5x`) and displays a private streak indicator in their Executor UI.
+
+## Milestone 8: Playable "Banned" Punishments & Tribunal Replay Tools
+- **Zero-Downtime Ban Punishments (`TribunalManager.luau`):** When a player is voted **BAN** and was cheating, apply a 1-round playable punishment instead of just a fling:
+  - **Ban Cage:** Spawn them in a floating transparent glass cage above the arena for the next Firefight with a harmless **Tomato Launcher** (throws splat projectiles at players below that briefly blur vision for 0.5s).
+  - **EXPOSED Nerf (alternate/random):** Bright neon `"EXPOSED"` vest + low-damage foam pistol for 1 round.
+- **Falsely Accused ("Built Different") Perks:** If a legit player is falsely banned, grant them a glowing `"BUILT DIFFERENT"` overhead tag for the next round and deduct a small "Cried Wolf" penalty (
