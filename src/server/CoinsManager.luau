@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local ParticipationManager = require(script.Parent.ParticipationManager)
 local DataManager = require(script.Parent.DataManager)
+local GameModeManager = require(script.Parent.GameModeManager)
 
 type TribunalOutcome = Config.TribunalOutcome
 type SettlementReason = Config.SettlementReason
@@ -245,7 +246,11 @@ function CoinsManager.RecordKillPending(killer: Player, victim: Player): boolean
 	if not isConnectedPlayer(killer) or not isConnectedPlayer(victim) or killer == victim then
 		return false
 	end
-	if not ParticipationManager.IsEligible(killer) or not ParticipationManager.IsEligible(victim) then
+	if
+		not ParticipationManager.IsEligible(killer)
+		or not ParticipationManager.IsEligible(victim)
+		or not GameModeManager.AreOpponents(killer, victim)
+	then
 		return false
 	end
 	local ledger = currentLedger
@@ -268,6 +273,7 @@ function CoinsManager.RecordKillPending(killer: Player, victim: Player): boolean
 	ensureEntry(ledger, victim.UserId)
 
 	killer:SetAttribute("PendingCoins", entry.pendingCoins)
+	GameModeManager.RecordKill(killer, victim)
 	return true
 end
 

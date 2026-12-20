@@ -85,6 +85,44 @@ roundLabel.TextSize = 12
 roundLabel.TextTruncate = Enum.TextTruncate.AtEnd
 roundLabel.Parent = panel
 
+local teamPanel = Instance.new("Frame")
+teamPanel.Name = "TeamScorePanel"
+teamPanel.AnchorPoint = Vector2.new(1, 0)
+teamPanel.Position = UDim2.new(1, -12, 0, 12)
+teamPanel.Size = UDim2.fromOffset(220, 60)
+teamPanel.BackgroundColor3 = Colors.BgPrimary
+teamPanel.BackgroundTransparency = 0.1
+teamPanel.BorderSizePixel = 0
+teamPanel.Visible = false
+teamPanel.Parent = gui
+UITheme.ApplyCorner(teamPanel, Radii.Md)
+UITheme.ApplyStroke(teamPanel, Colors.Border)
+local teamKills = UITheme.CreateLabel({
+	parent = teamPanel,
+	name = "Kills",
+	text = "RED 0 | BLUE 0",
+	font = Fonts.Heading,
+	textSize = 16,
+	color = Colors.TextPrimary,
+	position = UDim2.fromOffset(4, 5),
+	size = UDim2.new(1, -8, 0, 24),
+	xAlign = Enum.TextXAlignment.Center,
+})
+teamKills.RichText = true
+local teamRounds = UITheme.CreateLabel({
+	parent = teamPanel,
+	name = "Rounds",
+	text = "ROUNDS 0 | 0",
+	font = Fonts.Body,
+	textSize = 12,
+	color = Colors.TextSecondary,
+	position = UDim2.fromOffset(4, 30),
+	size = UDim2.new(1, -8, 0, 22),
+	xAlign = Enum.TextXAlignment.Center,
+})
+local teamScale = Instance.new("UIScale")
+teamScale.Parent = teamPanel
+
 -- Wallet HUD pill right below RoundPanel
 local walletPanel = Instance.new("Frame")
 walletPanel.Name = "WalletPanel"
@@ -182,14 +220,23 @@ settlementScale.Parent = settlementBanner
 local function updateCompactLayout()
 	local height = gui.AbsoluteSize.Y
 	local compact = height > 0 and height < 380
+	local narrow = gui.AbsoluteSize.X > 0 and gui.AbsoluteSize.X < 550
 	roundScale.Scale = if compact then 0.55 else 1
 	walletScale.Scale = if compact then 0.65 else 1
 	settlementScale.Scale = if compact then 0.7 else 1
+	teamScale.Scale = if compact then 0.65 else 1
+	teamPanel.AnchorPoint = if narrow then Vector2.new(0.5, 0) else Vector2.new(1, 0)
+	teamPanel.Position = if narrow
+		then UDim2.new(0.5, 0, 0, if compact then 60 else 156)
+		else UDim2.new(1, -8, 0, if compact then 4 else 12)
 	panel.Position = UDim2.new(0.5, 0, 0, if compact then 4 else 12)
 	walletPanel.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
 	walletPanel.Position = if compact then UDim2.fromOffset(8, 4) else UDim2.new(0.5, 0, 0, 112)
 	settlementBanner.Position =
 		UDim2.new(0.5, 0, 0, if compact then 68 elseif walletStarterLabel.Visible then 162 else 152)
+	if narrow and teamPanel.Visible then
+		settlementBanner.Position = UDim2.new(0.5, 0, 0, if compact then 106 else 224)
+	end
 end
 
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCompactLayout)
@@ -291,7 +338,9 @@ local function updateHud()
 	local roundsPerMatch = if typeof(rawTotal) == "number" and rawTotal >= 1 then math.floor(rawTotal) else 5
 
 	if player:GetAttribute("WaitingForRound") == true then
-		phaseLabel.Text = "JOIN NEXT ROUND"
+		phaseLabel.Text = if player:GetAttribute("MatchTeam") == "Spectator"
+			then "JOIN NEXT MATCH"
+			else "JOIN NEXT ROUND"
 		roundLabel.Text = "Waiting in lobby"
 	elseif roundState:GetAttribute("WaitingForPlayers") == true then
 		phaseLabel.Text = "WAITING"
@@ -317,6 +366,31 @@ local function updateHud()
 	else
 		timerLabel.Text = "--:--"
 	end
+	teamPanel.Visible = roundState:GetAttribute("GameMode") == "Team5v5"
+	if teamPanel.Visible then
+		local redKills = readFiniteInt(roundState:GetAttribute("RedKills"), 0)
+		local blueKills = readFiniteInt(roundState:GetAttribute("BlueKills"), 0)
+		local redRounds = readFiniteInt(roundState:GetAttribute("RedRounds"), 0)
+		local blueRounds = readFiniteInt(roundState:GetAttribute("BlueRounds"), 0)
+		local side = player:GetAttribute("MatchTeam")
+		teamKills.Text = string.format(
+			'<font color="#FF7777">RED %d</font> | <font color="#78B8FF">BLUE %d</font>',
+			redKills,
+			blueKills
+		)
+		local winner = if phase == "MatchSummary"
+			then roundState:GetAttribute("TeamMatchWinner")
+			else roundState:GetAttribute("TeamRoundWinner")
+		local result = if winner == "Red" or winner == "Blue"
+			then string.upper(winner) .. " WINS"
+			elseif winner == "Tie" then "TIE"
+			else "YOU: " .. string.upper(if typeof(side) == "string" then side else "WAIT")
+		if (phase == "Intermission" or phase == "Prep") and winner ~= "None" then
+			result = "LAST: " .. result
+		end
+		teamRounds.Text = string.format("ROUNDS %d-%d  |  %s", redRounds, blueRounds, result)
+	end
+	updateCompactLayout()
 end
 
 roundState:GetAttributeChangedSignal("Phase"):Connect(updateHud)
@@ -327,6 +401,12 @@ roundState:GetAttributeChangedSignal("MapName"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("WaitingForPlayers"):Connect(updateHud)
 player:GetAttributeChangedSignal("WaitingForRound"):Connect(updateHud)
 player:GetAttributeChangedSignal("RejoinedRound"):Connect(updateHud)
+player:GetAttributeChangedSignal("MatchTeam"):Connect(updateHud)
+for _, attribute in
+	{ "GameMode", "RedKills", "BlueKills", "RedRounds", "BlueRounds", "TeamRoundWinner", "TeamMatchWinner" }
+do
+	roundState:GetAttributeChangedSignal(attribute):Connect(updateHud)
+end
 player:GetAttributeChangedSignal("ProfileAvailable"):Connect(updateWallet)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateWallet)
 player:GetAttributeChangedSignal("StarterCredit"):Connect(updateWallet)

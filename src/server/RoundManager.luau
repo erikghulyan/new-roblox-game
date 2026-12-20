@@ -12,6 +12,7 @@ local CoinsManager = require(script.Parent.CoinsManager)
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
 local ParticipationManager = require(script.Parent.ParticipationManager)
+local GameModeManager = require(script.Parent.GameModeManager)
 local TribunalManager = require(script.Parent.TribunalManager)
 type Phase = Config.Phase
 type MatchSummaryPayload = {
@@ -23,6 +24,9 @@ type MatchSummaryPayload = {
 	topDetective: MatchStats.AwardEntry?,
 	standings: { MatchStats.StandingEntry },
 	bankedByUserId: { [string]: number },
+	teamWinner: string?,
+	redRounds: number?,
+	blueRounds: number?,
 }
 
 local RoundManager = {}
@@ -184,7 +188,7 @@ local function runPhase(state: Folder, phase: Phase)
 	state:SetAttribute("RemainingTime", duration)
 	state:SetAttribute("Phase", phase)
 	if phase == "Intermission" then
-		while #Players:GetPlayers() == 0 do
+		while #Players:GetPlayers() < GameModeManager.MinimumPlayers() do
 			state:SetAttribute("WaitingForPlayers", true)
 			state:SetAttribute("RemainingTime", 0)
 			task.wait(0.25)
@@ -198,13 +202,16 @@ local function runPhase(state: Folder, phase: Phase)
 	local remaining = duration
 	while remaining > 0 do
 		task.wait(math.min(0.1, remaining))
-		if #Players:GetPlayers() == 0 then
+		if
+			#Players:GetPlayers() == 0
+			or (phase == "Intermission" and #Players:GetPlayers() < GameModeManager.MinimumPlayers())
+		then
 			if phase ~= "Intermission" then
 				state:SetAttribute("RemainingTime", 0)
 				return
 			end
 			state:SetAttribute("WaitingForPlayers", true)
-			while #Players:GetPlayers() == 0 do
+			while #Players:GetPlayers() < GameModeManager.MinimumPlayers() do
 				task.wait(0.25)
 			end
 			state:SetAttribute("WaitingForPlayers", false)
@@ -259,6 +266,7 @@ function RoundManager.Start()
 		local sessionId = HttpService:GenerateGUID(false)
 		local matchNumber = 1
 		while true do
+			GameModeManager.BeginMatch(state)
 			local map = ArenaManager.SelectMap(matchNumber)
 			state:SetAttribute("MapId", map.id)
 			state:SetAttribute("MapName", map.displayName)
@@ -284,8 +292,12 @@ function RoundManager.Start()
 							end
 						end
 					else
+						if phase == "Firefight" then
+							GameModeManager.BeginRound()
+						end
 						runPhase(state, phase)
 						if phase == "Firefight" then
+							GameModeManager.EndFirefight()
 							CoinsManager.FreezeRoundLedger()
 						end
 					end
@@ -293,6 +305,7 @@ function RoundManager.Start()
 			end
 
 			local connectedPlayers = Players:GetPlayers()
+			GameModeManager.EndMatch()
 			local bankedByUserId: { [string]: number } = {}
 			local matchKey = sessionId .. ":" .. tostring(matchNumber)
 			for userId, bankableCoins in CoinsManager.GetBankableWallets() do
@@ -318,6 +331,11 @@ function RoundManager.Start()
 				topDetective = summary.topDetective,
 				standings = summary.standings,
 				bankedByUserId = bankedByUserId,
+				teamWinner = if GameModeManager.IsTeamMode()
+					then state:GetAttribute("TeamMatchWinner") :: string
+					else nil,
+				redRounds = if GameModeManager.IsTeamMode() then state:GetAttribute("RedRounds") :: number else nil,
+				blueRounds = if GameModeManager.IsTeamMode() then state:GetAttribute("BlueRounds") :: number else nil,
 			}
 
 			local podiumPositions = ensureMatchPodium()

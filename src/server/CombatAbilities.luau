@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.CheatsConfig)
 local ArenaManager = require(script.Parent.ArenaManager)
 local ParticipationManager = require(script.Parent.ParticipationManager)
+local GameModeManager = require(script.Parent.GameModeManager)
 
 local CombatAbilities = {}
 local trails: { [Part]: boolean } = {}
@@ -106,7 +107,7 @@ function CombatAbilities.FlashPulse(player: Player, character: Model, root: Base
 			target == player
 			or not ParticipationManager.IsEligible(target)
 			or ArenaManager.IsSpawnProtected(target)
-			or (not player.Neutral and not target.Neutral and player.Team ~= nil and player.Team == target.Team)
+			or not GameModeManager.AreOpponents(player, target)
 		then
 			continue
 		end

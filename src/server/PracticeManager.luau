@@ -1,6 +1,7 @@
 --!strict
 
 local Players = game:GetService("Players")
+local GameModeManager = require(script.Parent.GameModeManager)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -321,6 +322,9 @@ function PracticeManager.Start()
 			return true, "Returned to lobby."
 		end
 		local phase = roundState:GetAttribute("Phase")
+		if not GameModeManager.CanParticipate(player) then
+			return false, "Waiting for a team slot next match."
+		end
 		if phase ~= "Intermission" and phase ~= "Prep" then
 			return false, "Practice is only available during Intermission or Prep."
 		end

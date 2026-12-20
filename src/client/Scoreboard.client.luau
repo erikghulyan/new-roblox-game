@@ -266,12 +266,24 @@ end
 
 local function updateSubtitle()
 	local roundNumber, roundsPerMatch, phase = getRoundStateInfo()
+	local roundState = ReplicatedStorage:FindFirstChild("RoundState")
 	subtitleLabel.Text = string.format("ROUND %d / %d  •  %s", roundNumber, roundsPerMatch, string.upper(phase))
+	if roundState and roundState:GetAttribute("GameMode") == "Team5v5" then
+		subtitleLabel.Text = string.format(
+			"ROUND %d/%d | RED %d - BLUE %d | %s",
+			roundNumber,
+			roundsPerMatch,
+			readFiniteInt(roundState:GetAttribute("RedKills"), 0),
+			readFiniteInt(roundState:GetAttribute("BlueKills"), 0),
+			string.upper(phase)
+		)
+	end
 end
 
 local function renderScoreboard()
 	updateSubtitle()
 	clearRows()
+	local roundState = ReplicatedStorage:FindFirstChild("RoundState")
 
 	local entries: { ScoreEntry } = {}
 	for _, player in Players:GetPlayers() do
@@ -279,12 +291,18 @@ local function renderScoreboard()
 		local title = if typeof(equippedTitle) == "string"
 			then CosmeticsConfig.ItemsByCategoryAndId.title[equippedTitle]
 			else nil
+		local side = player:GetAttribute("MatchTeam")
+		local prefix = if roundState
+				and roundState:GetAttribute("GameMode") == "Team5v5"
+				and typeof(side) == "string"
+			then "[" .. string.upper(side) .. "] "
+			else ""
 		table.insert(entries, {
 			player = player,
 			userId = player.UserId,
-			name = if title and title.id ~= CosmeticsConfig.DefaultIds.title
-				then player.Name .. " | " .. title.displayName
-				else player.Name,
+			name = prefix .. player.Name .. (if title and title.id ~= CosmeticsConfig.DefaultIds.title
+				then " | " .. title.displayName
+				else ""),
 			kills = readFiniteInt(player:GetAttribute("MatchKills"), 0),
 			deaths = readFiniteInt(player:GetAttribute("MatchDeaths"), 0),
 			coins = readPlayerCoins(player),
@@ -477,6 +495,7 @@ local function watchPlayer(player: Player)
 	table.insert(watch.connections, player:GetAttributeChangedSignal("MatchKills"):Connect(requestRefresh))
 	table.insert(watch.connections, player:GetAttributeChangedSignal("MatchDeaths"):Connect(requestRefresh))
 	table.insert(watch.connections, player:GetAttributeChangedSignal("TimesBanned"):Connect(requestRefresh))
+	table.insert(watch.connections, player:GetAttributeChangedSignal("MatchTeam"):Connect(requestRefresh))
 	table.insert(
 		watch.connections,
 		player:GetAttributeChangedSignal(CosmeticsConfig.AttributeNames.title):Connect(requestRefresh)
@@ -544,6 +563,9 @@ local function hookRoundState(roundState: Instance)
 	table.insert(roundStateConnections, roundState:GetAttributeChangedSignal("RoundNumber"):Connect(requestRefresh))
 	table.insert(roundStateConnections, roundState:GetAttributeChangedSignal("RoundsPerMatch"):Connect(requestRefresh))
 	table.insert(roundStateConnections, roundState:GetAttributeChangedSignal("Phase"):Connect(requestRefresh))
+	for _, attribute in { "GameMode", "RedKills", "BlueKills", "RedRounds", "BlueRounds" } do
+		table.insert(roundStateConnections, roundState:GetAttributeChangedSignal(attribute):Connect(requestRefresh))
+	end
 	requestRefresh()
 end
 

@@ -8,6 +8,8 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local MapConfig = require(ReplicatedStorage.Shared.MapConfig)
 local ArenaLayouts = require(script.Parent.ArenaLayouts)
 local ParticipationManager = require(script.Parent.ParticipationManager)
+local GameModeManager = require(script.Parent.GameModeManager)
+local ModeConfig = require(ReplicatedStorage.Shared.ModeConfig)
 
 local ArenaManager = {}
 
@@ -38,6 +40,7 @@ type PartSpec = {
 type OpponentInfo = {
 	rootPos: Vector3,
 	eyePos: Vector3,
+	isOpponent: boolean,
 }
 
 local SPAWN_SPECS: { SpawnSpec } = {
@@ -425,7 +428,9 @@ function ArenaManager.EnsureArena(): Model
 end
 
 function ArenaManager.SelectMap(matchNumber: number): MapConfig.MapInfo
-	local chosen = MapConfig.Maps[((math.max(1, math.floor(matchNumber)) - 1) % #MapConfig.Maps) + 1]
+	local chosen = if GameModeManager.IsTeamMode()
+		then MapConfig.ById[ModeConfig.TeamMapId]
+		else MapConfig.Maps[((math.max(1, math.floor(matchNumber)) - 1) % #MapConfig.Maps) + 1]
 	if chosen.id ~= activeMap.id then
 		activeMap = chosen
 		table.clear(lastUsedAt)
@@ -455,6 +460,14 @@ end
 function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 	local spawnCFrames = ArenaManager.GetSpawnCFrames()
 	local now = time()
+	local side = if player then GameModeManager.GetSide(player) else nil
+	local candidateIndices: { number } = {}
+	for index, spawnCF in spawnCFrames do
+		if not side or (side == "Red" and spawnCF.Position.X < 0) or (side == "Blue" and spawnCF.Position.X > 0) then
+			table.insert(candidateIndices, index)
+		end
+	end
+	assert(#candidateIndices > 0, "Map has no eligible spawn locations")
 
 	local opponents: { OpponentInfo } = {}
 	for _, other in Players:GetPlayers() do
@@ -475,13 +488,15 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 		table.insert(opponents, {
 			rootPos = root.Position,
 			eyePos = eyePos,
+			isOpponent = player == nil or GameModeManager.AreOpponents(player, other),
 		})
 	end
 
 	if #opponents == 0 then
-		soloRotationIndex = (soloRotationIndex % #spawnCFrames) + 1
-		lastUsedAt[soloRotationIndex] = now
-		return spawnCFrames[soloRotationIndex]
+		soloRotationIndex = (soloRotationIndex % #candidateIndices) + 1
+		local index = candidateIndices[soloRotationIndex]
+		lastUsedAt[index] = now
+		return spawnCFrames[index]
 	end
 
 	local excludeList: { Instance } = {}
@@ -500,11 +515,12 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 	rayParams.FilterDescendantsInstances = excludeList
 	rayParams.IgnoreWater = true
 
-	local bestIndex = 1
-	local bestCFrame = spawnCFrames[1]
+	local bestIndex = candidateIndices[1]
+	local bestCFrame = spawnCFrames[bestIndex]
 	local bestScore = -math.huge
 
-	for index, spawnCF in spawnCFrames do
+	for _, index in candidateIndices do
+		local spawnCF = spawnCFrames[index]
 		local minDist = math.huge
 		local losCount = 0
 		local spawnEye = spawnCF.Position + Vector3.new(0, 1.5, 0)
@@ -515,6 +531,9 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 				minDist = dist
 			end
 
+			if not opp.isOpponent then
+				continue
+			end
 			local rayDirection = spawnEye - opp.eyePos
 			if rayDirection.Magnitude > 0.001 then
 				local hit = Workspace:Raycast(opp.eyePos, rayDirection, rayParams)

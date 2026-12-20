@@ -15,6 +15,7 @@ local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
 local TribunalManager = require(script.Parent.TribunalManager)
 local ParticipationManager = require(script.Parent.ParticipationManager)
+local GameModeManager = require(script.Parent.GameModeManager)
 
 type WeaponId = Config.WeaponId
 type WeaponSpec = Config.WeaponSpec
@@ -49,9 +50,7 @@ local function isFiniteVector(value: unknown): boolean
 end
 
 local function isOpponent(shooter: Player, target: Player): boolean
-	return shooter ~= target
-		and ParticipationManager.IsEligible(target)
-		and (shooter.Neutral or target.Neutral or shooter.Team == nil or shooter.Team ~= target.Team)
+	return ParticipationManager.IsEligible(target) and GameModeManager.AreOpponents(shooter, target)
 end
 
 local function livingHumanoid(character: Model): Humanoid?

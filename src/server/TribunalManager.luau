@@ -1228,7 +1228,10 @@ function TribunalManager.Start()
 					humanoid.JumpPower = DEFAULT_JUMP_POWER
 					humanoid.JumpHeight = DEFAULT_JUMP_HEIGHT
 					humanoid.Health = humanoid.MaxHealth
-					teleportCharacter(character, ArenaManager.GetBestSpawnCFrame(player))
+					local spawn = if ParticipationManager.IsEligible(player)
+						then ArenaManager.GetBestSpawnCFrame(player)
+						else ParticipationManager.GetWaitingSpawn()
+					teleportCharacter(character, spawn)
 				end
 			end
 		elseif phase == "Prep" then

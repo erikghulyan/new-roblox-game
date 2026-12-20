@@ -233,7 +233,8 @@ local function updateEspPulse(dt: number)
 	for _, target in Players:GetPlayers() do
 		if target ~= player and target.Parent == Players and target:GetAttribute("WaitingForRound") ~= true then
 			local targetRoot = getLivingRoot(target)
-			local opponent = player.Neutral or target.Neutral or player.Team == nil or player.Team ~= target.Team
+			local opponent = roundState:GetAttribute("GameMode") ~= "Team5v5"
+				or player:GetAttribute("MatchTeam") ~= target:GetAttribute("MatchTeam")
 			if
 				opponent
 				and target:GetAttribute("TraceJamActive") ~= true
@@ -249,7 +250,14 @@ local function updateEspPulse(dt: number)
 	for model in decoyModels do
 		local torso = model:FindFirstChild("Torso")
 		local highlight = decoyHighlights[model]
-		if torso and torso:IsA("BasePart") and (torso.Position - localRoot.Position).Magnitude <= maxRange then
+		local opponent = roundState:GetAttribute("GameMode") ~= "Team5v5"
+			or model:GetAttribute("DecoyTeam") ~= player:GetAttribute("MatchTeam")
+		if
+			opponent
+			and torso
+			and torso:IsA("BasePart")
+			and (torso.Position - localRoot.Position).Magnitude <= maxRange
+		then
 			if not highlight then
 				highlight = Instance.new("Highlight")
 				highlight.Name = "LocalESP"

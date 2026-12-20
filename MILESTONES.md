@@ -176,14 +176,16 @@ Verification: controlled Studio data increments demonstrated all six achievement
 
 ## Milestone 24: 5v5 team-mode prototype
 
-**Status:** Queued as a private, configurable prototype. Depends on Milestones 13–22. Keep FFA as the default and only public queue until the owner approves separate matchmaking.
+**Status:** Implemented and verified as a private Studio-only prototype (solo match and mode-reset QA; real multi-client teams and friendly-fire/Tribunal playtests remain release QA checks). Depends on Milestones 13–22. Keep FFA as the default and only public queue until the owner approves separate matchmaking.
 
-- [ ] Extract a small mode configuration/rules boundary so FFA preserves its existing behavior and a private Studio/test setting can enable 5v5. Assign connected players to two balanced teams at match start, maintain team identity through respawn/rejoin, and wait for enough players in public FFA as appropriate.
-- [ ] Build a team scoring UI with red/blue or distinct non-color-only team identifiers, team kill totals, round winner at Firefight end, and most rounds won after five rounds; ties remain ties. Preserve individual Pending Coins and individual Tribunal verdicts.
-- [ ] Validate team-aware weapon and cheat targeting, spawn selection, ESP/Ghost Ping, decoys, Flash Pulse and other relevant abilities. No friendly-fire damage or friendly-kill coins. Adapt a map with symmetric team spawn areas, clear rotation routes and no spawn trapping.
-- [ ] Preserve the lobby-wide most-flagged suspect Tribunal, strict majority, verdict/settlement rules and replay even if the accused is on the viewer's own team. Ensure the team winner does not alter individual coin forfeitures or award hidden cheat advantages.
-- [ ] Add team HUD/scoreboard views and a test mode selector restricted to Studio or owner-configured private testing; no public queue split, team-specific monetization or live mode activation.
-- [ ] Verify FFA regression, team assignment with fewer/more than expected players, one-sided disconnect/rejoin, no friendly fire or ally reveal, eligible Tribunal voting, team winner/tie, no duplicate coin reward, and clean cleanup of team state when returning to FFA. Record multiplayer limitations if unavailable.
+- [x] Extract a small mode configuration/rules boundary so FFA preserves its existing behavior and a private Studio/test setting can enable 5v5. Assign connected players to two balanced teams at match start, maintain team identity through respawn/rejoin, and wait for enough players in public FFA as appropriate.
+- [x] Build a team scoring UI with red/blue or distinct non-color-only team identifiers, team kill totals, round winner at Firefight end, and most rounds won after five rounds; ties remain ties. Preserve individual Pending Coins and individual Tribunal verdicts.
+- [x] Validate team-aware weapon and cheat targeting, spawn selection, ESP/Ghost Ping, decoys, Flash Pulse and other relevant abilities. No friendly-fire damage or friendly-kill coins. Adapt a map with symmetric team spawn areas, clear rotation routes and no spawn trapping.
+- [x] Preserve the lobby-wide most-flagged suspect Tribunal, strict majority, verdict/settlement rules and replay even if the accused is on the viewer's own team. Ensure the team winner does not alter individual coin forfeitures or award hidden cheat advantages.
+- [x] Add team HUD/scoreboard views and a test mode selector restricted to Studio or owner-configured private testing; no public queue split, team-specific monetization or live mode activation.
+- [x] Verify FFA regression, team assignment with fewer/more than expected players, one-sided disconnect/rejoin, no friendly fire or ally reveal, eligible Tribunal voting, team winner/tie, no duplicate coin reward, and clean cleanup of team state when returning to FFA. Record multiplayer limitations if unavailable.
+
+To select the prototype, set the Boolean Workspace attribute EnableStudioTeamMode to true before a Studio playtest. It is read at match boundaries and ignored on live servers. Remove the attribute or set it false to restore FFA. A Studio test verified balanced allocation for 1-10 simulated IDs, overflow rejection, enemy/ally/spectator targeting rules and winner/tie logic, five complete solo team rounds in Freight Depot, six spawn candidates per side, no self-kill reward, tied match with no phantom coins, and return to FFA with neutral players and removed teams. Default-config FFA booted cleanly. Actual opposing-team and same-team shots, ally ESP/utility visibility, multiplayer rejoin and team Tribunal voting remain release QA checks.
 
 ## Milestone 25: Release-candidate QA, telemetry and polish
 

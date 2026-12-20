@@ -377,6 +377,16 @@ local function applyPayload(payload: unknown)
 		then string.format("MATCH %d COMPLETE | %s", matchNumber, mapName)
 		else string.format("MATCH %d COMPLETE", matchNumber)
 	earningsLabel.Text = string.format("BANKED TO LOBBY: +%d LOBBY COINS", banked)
+	if typeof(raw.teamWinner) == "string" and isFiniteNumber(raw.redRounds) and isFiniteNumber(raw.blueRounds) then
+		local result = if raw.teamWinner == "Tie" then "TEAM MATCH TIED" else string.upper(raw.teamWinner) .. " WINS"
+		earningsLabel.Text = string.format(
+			"%s %d-%d | BANKED +%d LOBBY COINS",
+			result,
+			raw.redRounds :: number,
+			raw.blueRounds :: number,
+			banked
+		)
+	end
 
 	applyAwardCard(topFraggerCard, parseAward(raw.topFragger), "KILL", "KILLS")
 	applyAwardCard(gaslighterCard, parseAward(raw.masterGaslighter), "ROUND", "ROUNDS")

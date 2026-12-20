@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.CheatsConfig)
 local ArenaManager = require(script.Parent.ArenaManager)
 local ParticipationManager = require(script.Parent.ParticipationManager)
+local GameModeManager = require(script.Parent.GameModeManager)
 
 type Decoy = { model: Model, position: Vector3 }
 type Jam = { endsAt: number, highlight: Highlight }
@@ -26,9 +27,7 @@ local function livingRoot(player: Player): BasePart?
 end
 
 local function opponent(shooter: Player, target: Player): boolean
-	return shooter ~= target
-		and ParticipationManager.IsEligible(target)
-		and (shooter.Neutral or target.Neutral or shooter.Team == nil or shooter.Team ~= target.Team)
+	return ParticipationManager.IsEligible(target) and GameModeManager.AreOpponents(shooter, target)
 end
 
 function InformationAbilities.PlayCue(remote: RemoteEvent, position: Vector3, cue: string, range: number)
@@ -132,6 +131,7 @@ function InformationAbilities.FalseSignal(
 	clearDecoy(player.UserId)
 	local model = Instance.new("Model")
 	model.Name = "SignalDecoy"
+	model:SetAttribute("DecoyTeam", GameModeManager.GetSide(player))
 	local layout = CFrame.new(position) * CFrame.Angles(0, math.rad(root.Orientation.Y), 0)
 	local function part(name: string, size: Vector3, offset: Vector3, color: Color3)
 		local limb = Instance.new("Part")

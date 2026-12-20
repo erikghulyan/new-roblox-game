@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local GameModeManager = require(script.Parent.GameModeManager)
 
 local ParticipationManager = {}
 local phase: Config.Phase = "Intermission"
@@ -14,12 +15,13 @@ local started = false
 local LOBBY_ORIGIN = Vector3.new(0, 200, 1240)
 
 local function updatePlayer(player: Player)
-	if phase == "Prep" or eligibleByUserId[player.UserId] then
+	local canParticipate = GameModeManager.CanParticipate(player)
+	if canParticipate and (phase == "Prep" or eligibleByUserId[player.UserId]) then
 		eligibleByUserId[player.UserId] = player
 	end
 	player:SetAttribute(
 		"WaitingForRound",
-		phase ~= "Intermission" and phase ~= "Prep" and eligibleByUserId[player.UserId] == nil
+		not canParticipate or (phase ~= "Intermission" and phase ~= "Prep" and eligibleByUserId[player.UserId] == nil)
 	)
 end
 
@@ -57,7 +59,9 @@ function ParticipationManager.EnterPhase(nextPhase: Config.Phase)
 end
 
 function ParticipationManager.IsEligible(player: Player): boolean
-	return player.Parent == Players and (phase == "Intermission" or eligibleByUserId[player.UserId] ~= nil)
+	return player.Parent == Players
+		and GameModeManager.CanParticipate(player)
+		and (phase == "Intermission" or eligibleByUserId[player.UserId] ~= nil)
 end
 
 function ParticipationManager.GetParticipants(): { [number]: Player }
