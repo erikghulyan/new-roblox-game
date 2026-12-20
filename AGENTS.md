@@ -1,11 +1,5 @@
 # Roblox development rules
 
-## Strict Execution Rule (No Computer Use)
-- Never use Computer Use, GUI clicking, screen capture, or mouse/keyboard control in this project for the context of development.
-- Edit ALL scripts strictly as local `.luau` files in `src/` (synced by Rojo).
-- Use ONLY the `Roblox_Studio` MCP tools (`execute_luau`, `start_stop_play`, Explorer/Output inspection) for Studio interactions.
-- If a task seems to require clicking in the UI for playtesting, ask me to confirm before using Computer Use.
-
 ## Source of truth
 
 - Edit all game code exclusively in local `src/` `.luau` files, synced into Roblox Studio through Rojo.
@@ -37,3 +31,10 @@ After implementing any feature:
 3. Inspect the Output console for errors.
 4. Fix any issues in the local `src/` files.
 5. Sync and repeat the playtest until Output is clean.
+
+## Locked game specifications
+
+- First-person shooter with locked first-person camera and raycast weapons.
+- Tribunal triggers at the end of Firefight. Players can flag suspects anytime during the round.
+- Verdict is decided by lobby majority vote using BAN vs. LEGIT pads.
+- MVP Cheats: ESP (75 pts), WalkSpeed/Bhop (100 pts), Silent Aim (150 pts).

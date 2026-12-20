@@ -1,0 +1,168 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
+local PointsManager = require(script.Parent.PointsManager)
+
+type Snapshot = CheatsConfig.Snapshot
+type MovementStats = { walkSpeed: number, jumpPower: number, jumpHeight: number }
+
+local CheatManager = {}
+local started = false
+local states: { [Player]: Snapshot } = {}
+local movement: { [Humanoid]: MovementStats } = {}
+local characterConnections: { [Player]: RBXScriptConnection } = {}
+
+local function stateFor(player: Player): Snapshot
+	local state = states[player]
+	if not state then
+		state = { revision = 0, active = {} }
+		states[player] = state
+	end
+	return state
+end
+
+local function snapshot(player: Player): Snapshot
+	local state = stateFor(player)
+	return { revision = state.revision, active = table.clone(state.active) }
+end
+
+function CheatManager.HasCheat(player: Player, id: string): boolean
+	local state = states[player]
+	return state ~= nil and state.active[id] == true
+end
+
+local function restoreMovement(humanoid: Humanoid)
+	local old = movement[humanoid]
+	if old then
+		humanoid.WalkSpeed = old.walkSpeed
+		humanoid.JumpPower = old.jumpPower
+		humanoid.JumpHeight = old.jumpHeight
+		movement[humanoid] = nil
+	end
+end
+
+local function boostMovement(humanoid: Humanoid)
+	if not movement[humanoid] then
+		movement[humanoid] = {
+			walkSpeed = humanoid.WalkSpeed,
+			jumpPower = humanoid.JumpPower,
+			jumpHeight = humanoid.JumpHeight,
+		}
+	end
+	humanoid.WalkSpeed = CheatsConfig.BoostedWalkSpeed
+	humanoid.JumpHeight = CheatsConfig.BoostedJumpHeight
+	humanoid.JumpPower = CheatsConfig.BoostedJumpPower
+end
+
+function CheatManager.Start()
+	if started then
+		return
+	end
+	started = true
+	local roundState = ReplicatedStorage:WaitForChild("RoundState")
+	local remoteFolder = Instance.new("Folder")
+	remoteFolder.Name = "CheatRemotes"
+
+	local purchase = Instance.new("RemoteFunction")
+	purchase.Name = "PurchaseCheat"
+	purchase.Parent = remoteFolder
+	local getActive = Instance.new("RemoteFunction")
+	getActive.Name = "GetActiveCheats"
+	getActive.Parent = remoteFolder
+	local changed = Instance.new("RemoteEvent")
+	changed.Name = "ActiveCheatsChanged"
+	changed.Parent = remoteFolder
+
+	local function applyCharacter(player: Player, character: Model)
+		local humanoid = character:WaitForChild("Humanoid", 5)
+		if humanoid and humanoid:IsA("Humanoid") and player.Character == character and player.Parent == Players then
+			if roundState:GetAttribute("Phase") == "Firefight" and CheatManager.HasCheat(player, "bhop") then
+				boostMovement(humanoid)
+			end
+		end
+	end
+
+	local function setupPlayer(player: Player)
+		stateFor(player)
+		characterConnections[player] = player.CharacterAdded:Connect(function(character)
+			task.spawn(applyCharacter, player, character)
+		end)
+		if player.Character then
+			task.spawn(applyCharacter, player, player.Character)
+		end
+	end
+
+	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		local connection = characterConnections[player]
+		if connection then
+			connection:Disconnect()
+			characterConnections[player] = nil
+		end
+		states[player] = nil
+		for humanoid in movement do
+			if humanoid.Parent == player.Character or humanoid.Parent == nil then
+				restoreMovement(humanoid)
+			end
+		end
+	end)
+	for _, player in Players:GetPlayers() do
+		setupPlayer(player)
+	end
+
+	purchase.OnServerInvoke = function(player: Player, id: unknown): (boolean, string, Snapshot)
+		if player.Parent ~= Players then
+			return false, "Player unavailable.", { revision = 0, active = {} }
+		end
+		if roundState:GetAttribute("Phase") ~= "Prep" then
+			return false, "Injection window closed.", snapshot(player)
+		end
+		local cheat = if typeof(id) == "string" then CheatsConfig.ById[id] else nil
+		if not cheat then
+			return false, "Unknown script.", snapshot(player)
+		end
+		local state = stateFor(player)
+		if state.active[cheat.id] then
+			return false, "Script already injected.", snapshot(player)
+		end
+		if not PointsManager.DeductPoints(player, cheat.cost) then
+			return false, "Insufficient points.", snapshot(player)
+		end
+		state.active[cheat.id] = true
+		state.revision += 1
+		return true, cheat.displayName .. " injected.", snapshot(player)
+	end
+
+	getActive.OnServerInvoke = function(player: Player): Snapshot
+		return snapshot(player)
+	end
+
+	roundState:GetAttributeChangedSignal("Phase"):Connect(function()
+		local phase = roundState:GetAttribute("Phase")
+		if phase == "Firefight" then
+			for _, player in Players:GetPlayers() do
+				if player.Character and CheatManager.HasCheat(player, "bhop") then
+					task.spawn(applyCharacter, player, player.Character)
+				end
+			end
+		else
+			for humanoid in movement do
+				restoreMovement(humanoid)
+			end
+		end
+		if phase == "Intermission" then
+			for player, state in states do
+				table.clear(state.active)
+				state.revision += 1
+				changed:FireClient(player, snapshot(player))
+			end
+		end
+	end)
+
+	remoteFolder.Parent = ReplicatedStorage
+end
+
+return CheatManager
