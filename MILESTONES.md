@@ -120,13 +120,13 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 19: Information and deception scripts
 
-**Status:** Queued. Depends on Milestone 18.
+**Status:** Implemented and verified (solo Studio two-round QA and normal-config input smoke test; live two-client scan position visibility/privacy and suppression of opponent reveals remain release QA checks). Depends on Milestone 18.
 
-- [ ] Add Ghost Ping (50 Coins): an activated scan that shows stale last-known positions for up to 1s within 80 studs, 8s cooldown, audible scan cue. Blatant increases range/visibility but is more noticeable. Use server-authorized snapshots sent only to the buyer, and discard after expiry.
-- [ ] Add False Signal (75 Coins): a server-validated temporary decoy silhouette/footstep cue within 20 studs of the owner, 3s lifetime, 12s cooldown; max one active decoy per owner. Place only on valid traversable space. Decoys cannot block shots, award coins, be flagged as players or impersonate a real username.
-- [ ] Add Trace Jam (free legitimate counter-utility, one activation per round): temporarily suppress the user's appearance in Ghost Ping and ESP reveals for 2s, with a visible/audible distortion cue. It does not hide their actual avatar, hitbox, sound, name or killcam. Using the legitimate utility does not mark the player as cheating. Server tracks charges and concealment window.
-- [ ] Add activated ability input/selection for desktop, touch and controller, show private charges/cooldowns, reuse the two-script loadout and keep the utility separate. Validate invocation, ownership, position, phase, cooldown and respawn. A new round clears active decoys, reveals and jam state.
-- [ ] Verify Ghost Ping stale-vs-live positioning, decoy evidence and noncolliding behavior, Trace Jam counter interaction, no currency or kill credit from decoys, cooldown across respawns, inactive/nonbuyer requests, and two-client privacy.
+- [x] Add Ghost Ping (50 Coins): an activated scan that shows stale last-known positions for up to 1s within 80 studs, 8s cooldown, audible scan cue. Blatant increases range/visibility but is more noticeable. Use server-authorized snapshots sent only to the buyer, and discard after expiry.
+- [x] Add False Signal (75 Coins): a server-validated temporary decoy silhouette/footstep cue within 20 studs of the owner, 3s lifetime, 12s cooldown; max one active decoy per owner. Place only on valid traversable space. Decoys cannot block shots, award coins, be flagged as players or impersonate a real username.
+- [x] Add Trace Jam (free legitimate counter-utility, one activation per round): temporarily suppress the user's appearance in Ghost Ping and ESP reveals for 2s, with a visible/audible distortion cue. It does not hide their actual avatar, hitbox, sound, name or killcam. Using the legitimate utility does not mark the player as cheating. Server tracks charges and concealment window.
+- [x] Add activated ability input/selection for desktop, touch and controller, show private charges/cooldowns, reuse the two-script loadout and keep the utility separate. Validate invocation, ownership, position, phase, cooldown and respawn. A new round clears active decoys, reveals and jam state.
+- [x] Verify Ghost Ping stale-vs-live positioning, decoy evidence and noncolliding behavior, Trace Jam counter interaction, no currency or kill credit from decoys, cooldown across respawns, inactive/nonbuyer requests, and two-client privacy. (Solo QA verified all purchase/slot/cooldown gates, private ping event, noncolliding/humanoid-free decoy with expiry, Trace Jam activation/charge/expiry and legit settlement; real multiplayer positions and privacy remain unverified.)
 
 ## Milestone 20: Movement and weapon-assistance expansion
 

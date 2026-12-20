@@ -13,6 +13,9 @@ export type SoundPresetKey =
 	| "buy"
 	| "inject"
 	| "spinbot"
+	| "ghostPing"
+	| "falseSignal"
+	| "traceJam"
 	| "ban_slam"
 
 type PresetSpec = {
@@ -33,6 +36,9 @@ local PRESETS: { [string]: PresetSpec } = table.freeze({
 	buy = table.freeze({ playbackSpeed = 1.45, volume = 0.45 }),
 	inject = table.freeze({ playbackSpeed = 1.95, volume = 0.42 }),
 	spinbot = table.freeze({ playbackSpeed = 0.72, volume = 0.8 }),
+	ghostPing = table.freeze({ playbackSpeed = 1.3, volume = 0.55 }),
+	falseSignal = table.freeze({ playbackSpeed = 0.9, volume = 0.5 }),
+	traceJam = table.freeze({ playbackSpeed = 1.65, volume = 0.6 }),
 	ban_slam = table.freeze({ playbackSpeed = 0.36, volume = 0.95 }),
 })
 

@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
@@ -33,6 +34,7 @@ local purchase = remotes:WaitForChild("PurchaseCheat") :: RemoteFunction
 local setIntensity = remotes:WaitForChild("SetCheatIntensity") :: RemoteFunction
 local activateScript = remotes:WaitForChild("ActivateScript") :: RemoteFunction
 local abilityCue = remotes:WaitForChild("AbilityCue") :: RemoteEvent
+local pingReveal = remotes:WaitForChild("GhostPingReveal") :: RemoteEvent
 local getActive = remotes:WaitForChild("GetActiveCheats") :: RemoteFunction
 local changed = remotes:WaitForChild("ActiveCheatsChanged") :: RemoteEvent
 local coins = player:WaitForChild("leaderstats"):WaitForChild("Coins") :: IntValue
@@ -79,8 +81,15 @@ local streakMultiplier = 1.0
 local revision = -1
 local busy = false
 local abilityBusy = false
+local utilityCharges = CheatsConfig.TraceJamCharges
+local utilityId = "traceJam"
+local abilityFeedback: { [string]: { text: string, expiresAt: number } } = {}
 local espCycleTimer = 0
 local highlights: { [Player]: Highlight } = {}
+local decoyHighlights: { [Model]: Highlight } = {}
+local decoyModels: { [Model]: boolean } = {}
+local pingMarkers: { Part } = {}
+local pingGeneration = 0
 local connections: { [Player]: { RBXScriptConnection } } = {}
 
 local function getIntensity(cheatId: string): CheatIntensity
@@ -103,6 +112,39 @@ local function clearAllHighlights()
 	for target in highlights do
 		clearHighlight(target)
 	end
+	for model, highlight in decoyHighlights do
+		highlight:Destroy()
+		decoyHighlights[model] = nil
+	end
+end
+
+local function clearPingMarkers()
+	pingGeneration += 1
+	for _, marker in pingMarkers do
+		marker:Destroy()
+	end
+	table.clear(pingMarkers)
+end
+
+local function watchDecoy(instance: Instance)
+	if instance:IsA("Model") and instance.Name == "SignalDecoy" then
+		decoyModels[instance] = true
+	end
+end
+
+Workspace.ChildAdded:Connect(watchDecoy)
+Workspace.ChildRemoved:Connect(function(instance)
+	if instance:IsA("Model") and decoyModels[instance] then
+		decoyModels[instance] = nil
+		local highlight = decoyHighlights[instance]
+		if highlight then
+			highlight:Destroy()
+			decoyHighlights[instance] = nil
+		end
+	end
+end)
+for _, instance in Workspace:GetChildren() do
+	watchDecoy(instance)
 end
 
 local function getLivingRoot(target: Player): BasePart?
@@ -152,7 +194,7 @@ local function updateEspPulse(dt: number)
 		or active.esp ~= true
 		or player:GetAttribute("KillcamActive") == true
 	then
-		if next(highlights) ~= nil then
+		if next(highlights) ~= nil or next(decoyHighlights) ~= nil then
 			clearAllHighlights()
 		end
 		espCycleTimer = 0
@@ -170,7 +212,7 @@ local function updateEspPulse(dt: number)
 	espCycleTimer = (espCycleTimer + clampedDt) % interval
 
 	if espCycleTimer >= spec.pulseDuration then
-		if next(highlights) ~= nil then
+		if next(highlights) ~= nil or next(decoyHighlights) ~= nil then
 			clearAllHighlights()
 		end
 		return
@@ -178,7 +220,7 @@ local function updateEspPulse(dt: number)
 
 	local localRoot = getLivingRoot(player)
 	if not localRoot then
-		if next(highlights) ~= nil then
+		if next(highlights) ~= nil or next(decoyHighlights) ~= nil then
 			clearAllHighlights()
 		end
 		return
@@ -188,11 +230,38 @@ local function updateEspPulse(dt: number)
 	for _, target in Players:GetPlayers() do
 		if target ~= player and target.Parent == Players then
 			local targetRoot = getLivingRoot(target)
-			if targetRoot and (targetRoot.Position - localRoot.Position).Magnitude <= maxRange then
+			local opponent = player.Neutral or target.Neutral or player.Team == nil or player.Team ~= target.Team
+			if
+				opponent
+				and target:GetAttribute("TraceJamActive") ~= true
+				and targetRoot
+				and (targetRoot.Position - localRoot.Position).Magnitude <= maxRange
+			then
 				setHighlightForTarget(target, spec)
 			else
 				clearHighlight(target)
 			end
+		end
+	end
+	for model in decoyModels do
+		local torso = model:FindFirstChild("Torso")
+		local highlight = decoyHighlights[model]
+		if torso and torso:IsA("BasePart") and (torso.Position - localRoot.Position).Magnitude <= maxRange then
+			if not highlight then
+				highlight = Instance.new("Highlight")
+				highlight.Name = "LocalESP"
+				highlight.Adornee = model
+				highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				highlight.FillColor = Color3.fromRGB(255, 43, 66)
+				highlight.OutlineColor = Color3.fromRGB(255, 95, 95)
+				highlight.Parent = model
+				decoyHighlights[model] = highlight
+			end
+			highlight.FillTransparency = spec.fillTransparency
+			highlight.OutlineTransparency = spec.outlineTransparency
+		elseif highlight then
+			highlight:Destroy()
+			decoyHighlights[model] = nil
 		end
 	end
 end
@@ -202,6 +271,7 @@ local function watchPlayer(target: Player)
 		target.CharacterRemoving:Connect(function()
 			if target == player then
 				clearAllHighlights()
+				clearPingMarkers()
 			else
 				clearHighlight(target)
 			end
@@ -274,14 +344,31 @@ local function updateToggleText()
 end
 updateToggleText()
 
-local activeAbilityHud, activeAbilityStroke = button(gui, "ActiveAbilityHUD", "")
-activeAbilityHud.AnchorPoint = Vector2.new(0, 1)
-activeAbilityHud.Position = UDim2.new(0, 18, 1, -118)
-activeAbilityHud.Size = UDim2.fromOffset(220, 34)
-activeAbilityHud.TextSize = 13
-activeAbilityHud.TextTruncate = Enum.TextTruncate.AtEnd
-activeAbilityHud.AutoButtonColor = false
-activeAbilityHud.Visible = false
+local abilityBar = Instance.new("Frame")
+abilityBar.Name = "AbilityBar"
+abilityBar.AnchorPoint = Vector2.new(0.5, 1)
+abilityBar.Position = UDim2.new(0.5, 0, 1, -8)
+abilityBar.Size = UDim2.new(0.45, 0, 0, 34)
+abilityBar.BackgroundTransparency = 1
+abilityBar.Parent = gui
+local barConstraint = Instance.new("UISizeConstraint")
+barConstraint.MaxSize = Vector2.new(480, 34)
+barConstraint.Parent = abilityBar
+local barLayout = Instance.new("UIListLayout")
+barLayout.FillDirection = Enum.FillDirection.Horizontal
+barLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+barLayout.SortOrder = Enum.SortOrder.LayoutOrder
+barLayout.Padding = UDim.new(0, 5)
+barLayout.Parent = abilityBar
+local abilityButtons: { { button: TextButton, stroke: UIStroke, id: string?, prompt: string } } = {}
+for index, prompt in { "Ability1", "Ability2", "Utility" } do
+	local item, stroke = button(abilityBar, prompt, "")
+	item.LayoutOrder = index
+	item.TextSize = 12
+	item.TextWrapped = true
+	item.Visible = false
+	table.insert(abilityButtons, { button = item, stroke = stroke, id = nil, prompt = prompt })
+end
 
 local panel = Instance.new("Frame")
 panel.Name = "ExecutorPanel"
@@ -428,34 +515,60 @@ end
 
 local function updateAbilityHud()
 	local phase = roundState:GetAttribute("Phase")
-	local shouldShow = phase == "Firefight" and active.spinbot == true
-	activeAbilityHud.Visible = shouldShow
+	local shouldShow = phase == "Firefight" and player:GetAttribute("KillcamActive") ~= true
+	abilityBar.Visible = shouldShow
 	if not shouldShow then
 		return
 	end
 
+	local equipped: { string } = {}
+	for _, cheat in CheatsConfig.Scripts do
+		if cheat.isActivatable and active[cheat.id] == true then
+			table.insert(equipped, cheat.id)
+		end
+	end
+	local count = math.min(#equipped, 2) + 1
+	local viewport = gui.AbsoluteSize
+	local compact = viewport.Y > 0 and viewport.Y < 380
+	local narrow = viewport.X > 0 and viewport.X < 600
+	local availableWidth = if compact then viewport.X * 0.32 elseif narrow then viewport.X * 0.88 else 450
+	abilityBar.Size = UDim2.fromOffset(math.min(count * 150, availableWidth), 34)
+	abilityBar.Position = UDim2.new(0.5, 0, 1, if compact then -55 elseif narrow then -120 else -8)
 	local now = os.clock()
-	local remActive = math.max(0, (activeEnds.spinbot or 0) - now)
-	local remCd = math.max(0, (cooldownEnds.spinbot or 0) - now)
-
-	if remActive > 0 then
-		activeAbilityHud.Text = string.format("SPINBOT ACTIVE  %.1fs", remActive)
-		activeAbilityHud.TextColor3 = currentTheme.accentColor
-		activeAbilityStroke.Color = currentTheme.accentColor
-		activeAbilityStroke.Transparency = 0
-		activeAbilityHud.AutoButtonColor = false
-	elseif remCd > 0 then
-		activeAbilityHud.Text = string.format("SPINBOT CD  %.1fs", remCd)
-		activeAbilityHud.TextColor3 = currentTheme.mutedColor
-		activeAbilityStroke.Color = currentTheme.borderColor
-		activeAbilityStroke.Transparency = 0.45
-		activeAbilityHud.AutoButtonColor = false
-	else
-		activeAbilityHud.Text = string.format("[%s] SPINBOT READY", InputDevice.GetPrompt("Ability1"))
-		activeAbilityHud.TextColor3 = currentTheme.accentColor
-		activeAbilityStroke.Color = currentTheme.accentColor
-		activeAbilityStroke.Transparency = 0.15
-		activeAbilityHud.AutoButtonColor = not abilityBusy
+	for index, slot in abilityButtons do
+		local isUtility = index == 3
+		local id = if isUtility then utilityId else equipped[index]
+		slot.id = id
+		local item = slot.button
+		item.Visible = id ~= nil
+		if not id then
+			continue
+		end
+		item.Size = UDim2.new(1 / count, -5, 1, 0)
+		local spec = CheatsConfig.ById[id]
+		local name = if isUtility
+			then "TRACE JAM"
+			elseif id == "spinbot" then "SPINBOT"
+			elseif spec then string.upper(spec.displayName)
+			else id
+		local remainingActive = math.max(0, (activeEnds[id] or 0) - now)
+		local remainingCooldown = math.max(0, (cooldownEnds[id] or 0) - now)
+		local ready = remainingActive <= 0
+			and remainingCooldown <= 0
+			and (not isUtility or utilityCharges > 0)
+			and not abilityBusy
+		local feedback = abilityFeedback[id]
+		local detail = if feedback and feedback.expiresAt > now
+			then feedback.text
+			elseif remainingActive > 0 then string.format("ACTIVE %.1fs", remainingActive)
+			elseif remainingCooldown > 0 then string.format("CD %.1fs", remainingCooldown)
+			elseif isUtility and utilityCharges <= 0 then "USED"
+			else if isUtility then "1 READY" else "READY"
+		item.Text = string.format("%s\n[%s] %s", name, InputDevice.GetPrompt(slot.prompt), detail)
+		item.TextColor3 = if ready or remainingActive > 0 then currentTheme.accentColor else currentTheme.mutedColor
+		slot.stroke.Color = if ready or remainingActive > 0 then currentTheme.accentColor else currentTheme.borderColor
+		slot.stroke.Transparency = if ready then 0.15 elseif remainingActive > 0 then 0 else 0.45
+		item.AutoButtonColor = ready
 	end
 end
 
@@ -479,9 +592,11 @@ local function applyTheme()
 	toggle.TextColor3 = theme.accentColor
 	toggleStroke.Color = theme.borderColor
 
-	activeAbilityHud.BackgroundColor3 = theme.buttonColor
-	activeAbilityHud.TextColor3 = theme.accentColor
-	activeAbilityStroke.Color = theme.borderColor
+	for _, slot in abilityButtons do
+		slot.button.BackgroundColor3 = theme.buttonColor
+		slot.button.TextColor3 = theme.accentColor
+		slot.stroke.Color = theme.borderColor
+	end
 
 	close.BackgroundColor3 = theme.buttonColor
 	close.TextColor3 = theme.accentColor
@@ -546,6 +661,10 @@ local function applySnapshot(snapshot: Snapshot)
 	else
 		streakMultiplier = CheatsConfig.GetStreakMultiplier(undetectedStreak)
 	end
+	utilityId = if typeof(snapshot.utilityId) == "string" then snapshot.utilityId else "traceJam"
+	utilityCharges = if typeof(snapshot.utilityCharges) == "number"
+		then math.max(0, math.floor(snapshot.utilityCharges))
+		else 0
 	local now = os.clock()
 	if typeof(snapshot.cooldowns) == "table" then
 		table.clear(cooldownEnds)
@@ -718,38 +837,116 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 	syncAnyMenuOpen()
 end)
 
-local function tryActivateSpinbot()
-	if abilityBusy or player:GetAttribute("AnyMenuOpen") == true or player:GetAttribute("KillcamActive") == true then
+local function tryActivate(slotIndex: number)
+	if
+		abilityBusy
+		or player:GetAttribute("AnyMenuOpen") == true
+		or player:GetAttribute("KillcamActive") == true
+		or UserInputService:GetFocusedTextBox()
+	then
 		return
 	end
-	if roundState:GetAttribute("Phase") ~= "Firefight" or active.spinbot ~= true then
+	local slot = abilityButtons[slotIndex]
+	local id = slot.id
+	if roundState:GetAttribute("Phase") ~= "Firefight" or not id then
 		return
 	end
 	local now = os.clock()
-	if (activeEnds.spinbot or 0) > now or (cooldownEnds.spinbot or 0) > now then
+	if (activeEnds[id] or 0) > now or (cooldownEnds[id] or 0) > now or (slotIndex == 3 and utilityCharges <= 0) then
 		return
 	end
 	abilityBusy = true
 	updateAbilityHud()
-	local ok, _, _, result = pcall(function()
-		return activateScript:InvokeServer("spinbot")
+	local ok, accepted, message, result = pcall(function()
+		return activateScript:InvokeServer(id)
 	end)
 	abilityBusy = false
 	if ok and typeof(result) == "table" then
 		applySnapshot(result)
 	end
 	updateAbilityHud()
+	if ok and not accepted and typeof(message) == "string" then
+		abilityFeedback[id] = { text = message, expiresAt = os.clock() + 1.8 }
+		updateAbilityHud()
+	elseif not ok then
+		abilityFeedback[id] = { text = "CONNECTION FAILED", expiresAt = os.clock() + 1.8 }
+		updateAbilityHud()
+	end
 end
 
 abilityCue.OnClientEvent:Connect(function(cue: string)
-	if cue == "spinbot" then
+	if cue == "spinbot" or cue == "ghostPing" or cue == "falseSignal" or cue == "traceJam" then
 		AudioHelper.Play(cue)
 	end
 end)
 
+pingReveal.OnClientEvent:Connect(function(positions: { Vector3 }, duration: number, mode: string)
+	if roundState:GetAttribute("Phase") ~= "Firefight" or not getLivingRoot(player) then
+		return
+	end
+	clearPingMarkers()
+	local generation = pingGeneration
+	for _, position in positions do
+		if typeof(position) ~= "Vector3" then
+			continue
+		end
+		local marker = Instance.new("Part")
+		marker.Name = "GhostPingMarker"
+		marker.Size = Vector3.new(0.5, 0.5, 0.5)
+		marker.Position = position
+		marker.Anchored = true
+		marker.Transparency = 1
+		marker.CanCollide = false
+		marker.CanTouch = false
+		marker.CanQuery = false
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "StalePosition"
+		billboard.AlwaysOnTop = true
+		billboard.Size = UDim2.fromOffset(if mode == "blatant" then 50 else 36, 28)
+		billboard.StudsOffset = Vector3.new(0, 0.5, 0)
+		billboard.Parent = marker
+		local textLabel = label(billboard, "Ping", "PING", 12, Color3.fromRGB(100, 235, 255))
+		textLabel.Size = UDim2.fromScale(1, 1)
+		textLabel.TextXAlignment = Enum.TextXAlignment.Center
+		textLabel.TextStrokeTransparency = 0.25
+		marker.Parent = Workspace
+		table.insert(pingMarkers, marker)
+	end
+	task.delay(math.clamp(duration, 0, 1), function()
+		if generation == pingGeneration then
+			clearPingMarkers()
+		end
+	end)
+end)
+
 toggle.Activated:Connect(togglePanel)
 close.Activated:Connect(togglePanel)
-activeAbilityHud.Activated:Connect(tryActivateSpinbot)
+for index, slot in abilityButtons do
+	slot.button.Activated:Connect(function()
+		tryActivate(index)
+	end)
+end
+local context = Instance.new("InputContext")
+context.Name = "AbilityInputs"
+context.Priority = 2010
+context.Sink = true
+context.Enabled = false
+context.Parent = player:WaitForChild("PlayerScripts")
+local keyboardKeys = { Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.G }
+local gamepadKeys = { Enum.KeyCode.ButtonL2, Enum.KeyCode.DPadRight, Enum.KeyCode.ButtonR1 }
+for index, slot in abilityButtons do
+	local action = Instance.new("InputAction")
+	action.Name = slot.prompt
+	action.Type = Enum.InputActionType.Bool
+	action.Parent = context
+	local binding = Instance.new("InputBinding")
+	binding.KeyCode = keyboardKeys[index]
+	binding.Parent = action
+	InputDevice.BindGamepad(action, gamepadKeys[index])
+	action.Pressed:Connect(function()
+		tryActivate(index)
+	end)
+end
 UserInputService.InputBegan:Connect(function(input, processed)
 	if UserInputService:GetFocusedTextBox() ~= nil then
 		return
@@ -762,10 +959,6 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if not processed and (input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.ButtonL1) then
 		togglePanel()
-		return
-	end
-	if not processed and (input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonL2) then
-		tryActivateSpinbot()
 	end
 end)
 
@@ -776,6 +969,9 @@ end)
 
 local heartbeatConnection = RunService.Heartbeat:Connect(function(dt: number)
 	updateEspPulse(dt)
+	context.Enabled = roundState:GetAttribute("Phase") == "Firefight"
+		and player:GetAttribute("AnyMenuOpen") ~= true
+		and player:GetAttribute("KillcamActive") ~= true
 	updateAbilityHud()
 end)
 
@@ -783,6 +979,8 @@ gui.Destroying:Connect(function()
 	heartbeatConnection:Disconnect()
 	disconnectDeviceChanged()
 	clearAllHighlights()
+	clearPingMarkers()
+	context:Destroy()
 end)
 
 local function updatePhase()
@@ -792,9 +990,10 @@ local function updatePhase()
 		panel.Visible = false
 	end
 	if phase == "Prep" then
-		status.Text = "> Awaiting injection..."
+		status.Text = "> Free utility: Trace Jam (1 use/round)."
 		table.clear(cooldownEnds)
 		table.clear(activeEnds)
+		table.clear(abilityFeedback)
 	elseif phase == "Intermission" then
 		table.clear(cooldownEnds)
 		table.clear(activeEnds)
@@ -803,6 +1002,7 @@ local function updatePhase()
 		espCycleTimer = 0
 	else
 		clearAllHighlights()
+		clearPingMarkers()
 		espCycleTimer = 0
 	end
 	updateRows()

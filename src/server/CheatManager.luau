@@ -11,6 +11,7 @@ local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
 local CoinsManager = require(script.Parent.CoinsManager)
 local PracticeManager = require(script.Parent.PracticeManager)
+local InformationAbilities = require(script.Parent.InformationAbilities)
 
 type CheatIntensity = CheatsConfig.CheatIntensity
 type Snapshot = CheatsConfig.Snapshot
@@ -45,9 +46,9 @@ local states: { [Player]: PlayerState } = {}
 local purchaseLocks: { [Player]: boolean } = {}
 local cheatedThisRound: { [number]: boolean } = {}
 local undetectedStreaks: { [number]: number } = {}
-local spinbotActiveUntil: { [number]: number } = {}
+local activeUntilByUserId: { [number]: { [string]: number } } = {}
 local cooldownUntilByUserId: { [number]: { [string]: number } } = {}
-local spinbotTokens: { [number]: number } = {}
+local usedUtilityByUserId: { [number]: boolean } = {}
 local movement: { [Humanoid]: MovementStats } = {}
 local lastBoostedJumpAt: { [Humanoid]: number } = {}
 local bhopCooldownTokens: { [Humanoid]: number } = {}
@@ -96,6 +97,8 @@ local function emptySnapshot(): Snapshot
 		activeCount = 0,
 		cooldowns = {},
 		activeDurations = {},
+		utilityId = "traceJam",
+		utilityCharges = CheatsConfig.TraceJamCharges,
 	}
 end
 
@@ -130,11 +133,13 @@ local function snapshot(player: Player): Snapshot
 	end
 
 	local activeDurations: { [string]: number } = {}
-	local spinExpiry = spinbotActiveUntil[userId]
-	if spinExpiry then
-		local remaining = spinExpiry - now
-		if remaining > 0 then
-			activeDurations["spinbot"] = remaining
+	local activeTimes = activeUntilByUserId[userId]
+	if activeTimes then
+		for id, expiry in activeTimes do
+			local remaining = expiry - now
+			if remaining > 0 then
+				activeDurations[id] = remaining
+			end
 		end
 	end
 
@@ -148,6 +153,8 @@ local function snapshot(player: Player): Snapshot
 		activeCount = countActive(state.active),
 		cooldowns = cooldowns,
 		activeDurations = activeDurations,
+		utilityId = "traceJam",
+		utilityCharges = if usedUtilityByUserId[userId] then 0 else CheatsConfig.TraceJamCharges,
 	}
 end
 
@@ -164,7 +171,8 @@ function CheatManager.HasCheat(player: Player, id: string): boolean
 end
 
 function CheatManager.IsSpinbotActive(player: Player): boolean
-	local activeUntil = spinbotActiveUntil[player.UserId]
+	local activeTimes = activeUntilByUserId[player.UserId]
+	local activeUntil = if activeTimes then activeTimes.spinbot else nil
 	if activeUntil == nil or time() >= activeUntil then
 		return false
 	end
@@ -693,6 +701,9 @@ function CheatManager.Start()
 	local abilityCue = Instance.new("RemoteEvent")
 	abilityCue.Name = "AbilityCue"
 	abilityCue.Parent = remoteFolder
+	local pingReveal = Instance.new("RemoteEvent")
+	pingReveal.Name = "GhostPingReveal"
+	pingReveal.Parent = remoteFolder
 
 	local function applyCharacter(player: Player, character: Model)
 		local humanoid = character:WaitForChild("Humanoid", 5)
@@ -733,12 +744,11 @@ function CheatManager.Start()
 			characterConnections[player] = nil
 		end
 		clearSpinState(player)
+		InformationAbilities.ClearPlayer(player)
 		states[player] = nil
 		purchaseLocks[player] = nil
 		undetectedStreaks[player.UserId] = nil
-		spinbotActiveUntil[player.UserId] = nil
-		cooldownUntilByUserId[player.UserId] = nil
-		spinbotTokens[player.UserId] = nil
+		activeUntilByUserId[player.UserId] = nil
 		local stale: { Humanoid } = {}
 		for humanoid in movement do
 			if humanoid.Parent == player.Character or humanoid.Parent == nil then
@@ -836,79 +846,109 @@ function CheatManager.Start()
 		return true, cheat.displayName .. " set to " .. string.upper(intensity) .. ".", snapshot(player)
 	end
 
-	activateScript.OnServerInvoke = function(player: Player, cheatId: unknown): (boolean, string, Snapshot)
+	activateScript.OnServerInvoke = function(player: Player, requestedId: unknown): (boolean, string, Snapshot)
 		if player.Parent ~= Players then
 			return false, "Player unavailable.", emptySnapshot()
 		end
 		if roundState:GetAttribute("Phase") ~= "Firefight" or PracticeManager.IsInPractice(player) then
-			return false, "Scripts can only be activated during Firefight.", snapshot(player)
+			return false, "Abilities can only be activated during Firefight.", snapshot(player)
 		end
-		if typeof(cheatId) ~= "string" then
-			return false, "Unknown script.", snapshot(player)
+		if typeof(requestedId) ~= "string" then
+			return false, "Unknown ability.", snapshot(player)
 		end
-		local cheat = CheatsConfig.ById[cheatId]
-		if not cheat then
-			return false, "Unknown script.", snapshot(player)
-		end
+		local id = requestedId
 		local state = stateFor(player)
-		if state.active[cheat.id] ~= true then
-			return false, "Script not injected.", snapshot(player)
+		local isUtility = id == "traceJam"
+		local cheat = CheatsConfig.ById[id]
+		if not isUtility and (not cheat or not cheat.isActivatable or state.active[id] ~= true) then
+			return false, "Ability not available.", snapshot(player)
 		end
 		local character = player.Character
 		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-		if not character or character.Parent == nil or not humanoid or humanoid.Health <= 0 then
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if
+			not character
+			or character.Parent == nil
+			or not humanoid
+			or humanoid.Health <= 0
+			or not root
+			or not root:IsA("BasePart")
+		then
 			return false, "Must be alive to activate.", snapshot(player)
 		end
+		local userId = player.UserId
+		local now = time()
+		local cooldowns = cooldownUntilByUserId[userId]
+		if not cooldowns then
+			cooldowns = {}
+			cooldownUntilByUserId[userId] = cooldowns
+		end
+		if now < (cooldowns[id] or 0) then
+			return false, "Ability recharging.", snapshot(player)
+		end
+		if isUtility and usedUtilityByUserId[userId] then
+			return false, "Utility used this round.", snapshot(player)
+		end
 
-		if cheat.id == "spinbot" then
-			local userId = player.UserId
-			local now = time()
-			local userCooldowns = cooldownUntilByUserId[userId]
-			if not userCooldowns then
-				userCooldowns = {}
-				cooldownUntilByUserId[userId] = userCooldowns
+		local duration: number
+		local cooldown: number
+		local mode = CheatManager.GetIntensity(player, id)
+		if id == "spinbot" then
+			duration = CheatsConfig.SpinbotActiveDuration
+			cooldown = CheatsConfig.SpinbotCooldown
+		elseif id == "ghostPing" then
+			local spec = CheatsConfig.GhostPingByIntensity[mode]
+			duration = spec.duration
+			cooldown = CheatsConfig.GhostPingCooldown
+			local points = InformationAbilities.GhostPing(player, root.Position, spec.range)
+			pingReveal:FireClient(player, points, duration, mode)
+			InformationAbilities.PlayCue(abilityCue, root.Position, id, spec.cueRange)
+		elseif id == "falseSignal" then
+			duration = CheatsConfig.FalseSignalDuration
+			cooldown = CheatsConfig.FalseSignalCooldown
+			if not InformationAbilities.FalseSignal(player, character, root, mode, abilityCue) then
+				return false, "No valid decoy space. Move into open ground.", snapshot(player)
 			end
-			if now < (userCooldowns["spinbot"] or 0) then
-				return false, "Spinbot recharging.", snapshot(player)
-			end
+		elseif id == "traceJam" then
+			duration = CheatsConfig.TraceJamDuration
+			cooldown = 0
+			usedUtilityByUserId[userId] = true
+			InformationAbilities.TraceJam(player, character)
+			InformationAbilities.PlayCue(abilityCue, root.Position, id, CheatsConfig.AbilityCueRange)
+		else
+			return false, "Unknown ability.", snapshot(player)
+		end
 
-			spinbotActiveUntil[userId] = now + CheatsConfig.SpinbotActiveDuration
-			userCooldowns["spinbot"] = now + CheatsConfig.SpinbotCooldown
-			local token = (spinbotTokens[userId] or 0) + 1
-			spinbotTokens[userId] = token
-
+		local activeTimes = activeUntilByUserId[userId]
+		if not activeTimes then
+			activeTimes = {}
+			activeUntilByUserId[userId] = activeTimes
+		end
+		local expiry = now + duration
+		activeTimes[id] = expiry
+		cooldowns[id] = now + cooldown
+		if not isUtility then
 			ArenaManager.ClearSpawnProtection(player)
+		end
+		if id == "spinbot" then
 			applyMovementForPlayer(player, character)
-			local root = character:FindFirstChild("HumanoidRootPart")
-			if root and root:IsA("BasePart") then
-				local velocity = root.AssemblyLinearVelocity
-				root.AssemblyLinearVelocity =
-					Vector3.new(velocity.X, math.max(velocity.Y, CheatsConfig.SpinbotActivationLift), velocity.Z)
-				for _, listener in Players:GetPlayers() do
-					local listenerCharacter = listener.Character
-					local listenerRoot = if listenerCharacter
-						then listenerCharacter:FindFirstChild("HumanoidRootPart")
-						else nil
-					if
-						listenerRoot
-						and listenerRoot:IsA("BasePart")
-						and (listenerRoot.Position - root.Position).Magnitude <= CheatsConfig.AbilityCueRange
-					then
-						abilityCue:FireClient(listener, "spinbot")
-					end
-				end
-			end
-			state.revision += 1
-			fireChanged(player)
+			local velocity = root.AssemblyLinearVelocity
+			root.AssemblyLinearVelocity =
+				Vector3.new(velocity.X, math.max(velocity.Y, CheatsConfig.SpinbotActivationLift), velocity.Z)
+			InformationAbilities.PlayCue(abilityCue, root.Position, id, CheatsConfig.AbilityCueRange)
+		end
+		state.revision += 1
+		fireChanged(player)
 
-			task.delay(CheatsConfig.SpinbotActiveDuration, function()
-				if spinbotTokens[userId] ~= token then
-					return
-				end
-				spinbotActiveUntil[userId] = nil
-				if player.Parent ~= Players then
-					return
-				end
+		task.delay(duration, function()
+			if activeUntilByUserId[userId] ~= activeTimes or activeTimes[id] ~= expiry then
+				return
+			end
+			activeTimes[id] = nil
+			if player.Parent ~= Players then
+				return
+			end
+			if id == "spinbot" then
 				local currentCharacter = player.Character
 				local currentHumanoid = if currentCharacter
 					then currentCharacter:FindFirstChildOfClass("Humanoid")
@@ -923,17 +963,17 @@ function CheatManager.Start()
 				else
 					clearSpinState(player)
 				end
-				local currentState = states[player]
-				if currentState then
-					currentState.revision += 1
-					fireChanged(player)
-				end
-			end)
+			end
+			local currentState = states[player]
+			if currentState then
+				currentState.revision += 1
+				fireChanged(player)
+			end
+		end)
 
-			return true, "Spinbot active!", snapshot(player)
-		end
-
-		return false, "Script is passive.", snapshot(player)
+		return true,
+			(if isUtility then "Trace Jam" else (cheat :: CheatsConfig.Cheat).displayName) .. " activated.",
+			snapshot(player)
 	end
 
 	getActive.OnServerInvoke = function(player: Player): Snapshot
@@ -954,12 +994,13 @@ function CheatManager.Start()
 			end
 		else
 			CheatManager.RestoreAllMovement()
+			InformationAbilities.ClearAll()
 		end
 		if phase == "Intermission" then
 			table.clear(cheatedThisRound)
-			table.clear(spinbotActiveUntil)
+			table.clear(activeUntilByUserId)
 			table.clear(cooldownUntilByUserId)
-			table.clear(spinbotTokens)
+			table.clear(usedUtilityByUserId)
 			for player, state in states do
 				table.clear(state.active)
 				state.revision += 1

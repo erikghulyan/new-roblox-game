@@ -1,6 +1,6 @@
 --!strict
 
-export type CheatId = "esp" | "bhop" | "silentAim" | "hitboxExpander" | "spinbot"
+export type CheatId = "esp" | "bhop" | "silentAim" | "hitboxExpander" | "spinbot" | "ghostPing" | "falseSignal"
 export type CheatIntensity = "closet" | "blatant"
 
 export type Cheat = {
@@ -25,6 +25,8 @@ export type Snapshot = {
 	activeCount: number,
 	cooldowns: { [string]: number },
 	activeDurations: { [string]: number },
+	utilityId: string,
+	utilityCharges: number,
 }
 
 export type HitboxExpandSpec = {
@@ -115,6 +117,28 @@ local scripts: { Cheat } = {
 		counter = "Suffers +5.5° spread penalty while active.",
 		isActivatable = true,
 	},
+	{
+		id = "ghostPing",
+		displayName = "Ghost Ping",
+		cost = 50,
+		description = "Capture a brief snapshot of nearby positions.",
+		closetDescription = "Closet: 80-stud scan for 0.75s / 8s CD.",
+		blatantDescription = "Blatant: 110-stud scan for 1s / 8s CD.",
+		tell = "A nearby scan cue.",
+		counter = "Reposition or use Trace Jam.",
+		isActivatable = true,
+	},
+	{
+		id = "falseSignal",
+		displayName = "False Signal",
+		cost = 75,
+		description = "Project a temporary decoy silhouette.",
+		closetDescription = "Closet: subtle 3s decoy / 12s CD.",
+		blatantDescription = "Blatant: brighter 3s decoy / 12s CD.",
+		tell = "Motionless silhouette and repeated sound.",
+		counter = "Check movement; shots pass through it.",
+		isActivatable = true,
+	},
 }
 
 local byId: { [string]: Cheat } = {}
@@ -184,6 +208,16 @@ return table.freeze({
 	SpinbotMaxHorizontalSpeed = 25,
 	SpinbotMaxUpwardSpeed = 32,
 	AbilityCueRange = 80,
+	GhostPingByIntensity = table.freeze({
+		closet = table.freeze({ range = 80, duration = 0.75, cueRange = 35 }),
+		blatant = table.freeze({ range = 110, duration = 1, cueRange = 70 }),
+	}),
+	GhostPingCooldown = 8,
+	FalseSignalDuration = 3,
+	FalseSignalCooldown = 12,
+	FalseSignalMaxDistance = 20,
+	TraceJamDuration = 2,
+	TraceJamCharges = 1,
 	BoostedWalkSpeed = 22,
 	BoostedJumpHeight = 12,
 	BoostedJumpPower = 65,
