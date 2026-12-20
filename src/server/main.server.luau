@@ -1,0 +1,2 @@
+--!strict
+-- Server entry point.
