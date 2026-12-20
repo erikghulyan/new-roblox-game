@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local ParticipationManager = require(script.Parent.ParticipationManager)
 
 type TribunalOutcome = Config.TribunalOutcome
 type SettlementReason = Config.SettlementReason
@@ -178,6 +179,16 @@ function CoinsManager.GetBankableMatchCoins(player: Player): number
 	return CoinsManager.GetEarnedMatchCoins(player)
 end
 
+function CoinsManager.GetBankableWallets(): { [number]: number }
+	local result: { [number]: number } = {}
+	for userId, wallet in walletsByUserId do
+		if wallet.earnedCoins > 0 then
+			result[userId] = wallet.earnedCoins
+		end
+	end
+	return result
+end
+
 function CoinsManager.GetPendingCoins(player: Player): number
 	if not isConnectedPlayer(player) then
 		return 0
@@ -233,6 +244,9 @@ function CoinsManager.RecordKillPending(killer: Player, victim: Player): boolean
 	if not isConnectedPlayer(killer) or not isConnectedPlayer(victim) or killer == victim then
 		return false
 	end
+	if not ParticipationManager.IsEligible(killer) or not ParticipationManager.IsEligible(victim) then
+		return false
+	end
 	local ledger = currentLedger
 	if not ledger or not ledger.open or ledger.frozen or ledger.resolved then
 		return false
@@ -284,8 +298,8 @@ function CoinsManager.SettleRound(
 	for userId in ledger.entries do
 		userIdsToResolve[userId] = true
 	end
-	for _, player in Players:GetPlayers() do
-		userIdsToResolve[player.UserId] = true
+	for userId in ParticipationManager.GetParticipants() do
+		userIdsToResolve[userId] = true
 	end
 
 	for userId in userIdsToResolve do

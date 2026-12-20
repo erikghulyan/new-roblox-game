@@ -1,6 +1,7 @@
 --!strict
 
 local Players = game:GetService("Players")
+local ParticipationManager = require(script.Parent.ParticipationManager)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -90,7 +91,7 @@ local function collectNearbyOpponents(player: Player, originPos: Vector3): { Ser
 	end
 
 	for _, other in Players:GetPlayers() do
-		if other ~= player and other.Parent == Players then
+		if other ~= player and other.Parent == Players and ParticipationManager.IsEligible(other) then
 			local character = other.Character
 			if character then
 				tryAddModel(other.UserId, character)
@@ -408,7 +409,9 @@ function ReplayRecorder.Start()
 
 		local now = time()
 		for _, player in Players:GetPlayers() do
-			samplePlayerFrame(player, now)
+			if ParticipationManager.IsEligible(player) then
+				samplePlayerFrame(player, now)
+			end
 		end
 	end)
 end

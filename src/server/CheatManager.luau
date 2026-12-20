@@ -13,6 +13,7 @@ local CoinsManager = require(script.Parent.CoinsManager)
 local PracticeManager = require(script.Parent.PracticeManager)
 local InformationAbilities = require(script.Parent.InformationAbilities)
 local CombatAbilities = require(script.Parent.CombatAbilities)
+local ParticipationManager = require(script.Parent.ParticipationManager)
 
 type CheatIntensity = CheatsConfig.CheatIntensity
 type Snapshot = CheatsConfig.Snapshot
@@ -44,6 +45,7 @@ local SPINBOT_FORCE_NAME = "SpinbotLift"
 local CheatManager = {}
 local started = false
 local states: { [Player]: PlayerState } = {}
+local detachedStates: { [number]: PlayerState } = {}
 local purchaseLocks: { [Player]: boolean } = {}
 local cheatedThisRound: { [number]: boolean } = {}
 local undetectedStreaks: { [number]: number } = {}
@@ -109,12 +111,14 @@ end
 local function stateFor(player: Player): PlayerState
 	local state = states[player]
 	if not state then
-		state = {
-			revision = 0,
-			active = {},
-			intensities = createDefaultIntensities(),
-		}
+		state = detachedStates[player.UserId]
+			or {
+				revision = 0,
+				active = {},
+				intensities = createDefaultIntensities(),
+			}
 		states[player] = state
+		detachedStates[player.UserId] = nil
 	end
 	return state
 end
@@ -289,9 +293,12 @@ function CheatManager.ResolvePlayerRoundOutcome(
 	local nextStreak = (undetectedStreaks[userId] or 0) + 1
 	undetectedStreaks[userId] = nextStreak
 	local mult = CheatsConfig.GetStreakMultiplier(nextStreak)
+	local participant = player or ParticipationManager.GetParticipant(userId)
+	if participant then
+		MatchStats.RecordUndetectedRound(participant)
+		DataManager.RecordBestStreak(participant, nextStreak)
+	end
 	if player and player.Parent == Players then
-		MatchStats.RecordUndetectedRound(player)
-		DataManager.RecordBestStreak(player, nextStreak)
 		local state = stateFor(player)
 		state.revision += 1
 		fireChanged(player)
@@ -779,10 +786,9 @@ function CheatManager.Start()
 		end
 		clearSpinState(player)
 		InformationAbilities.ClearPlayer(player)
+		detachedStates[player.UserId] = states[player]
 		states[player] = nil
 		purchaseLocks[player] = nil
-		undetectedStreaks[player.UserId] = nil
-		activeUntilByUserId[player.UserId] = nil
 		local stale: { Humanoid } = {}
 		for humanoid in movement do
 			if humanoid.Parent == player.Character or humanoid.Parent == nil then
@@ -798,7 +804,11 @@ function CheatManager.Start()
 	end
 
 	local function handlePurchase(player: Player, id: unknown): (boolean, string, Snapshot)
-		if roundState:GetAttribute("Phase") ~= "Prep" or PracticeManager.IsInPractice(player) then
+		if
+			roundState:GetAttribute("Phase") ~= "Prep"
+			or not ParticipationManager.IsEligible(player)
+			or PracticeManager.IsInPractice(player)
+		then
 			return false, "Injection window closed.", snapshot(player)
 		end
 		local cheat = if typeof(id) == "string" then CheatsConfig.ById[id] else nil
@@ -862,7 +872,8 @@ function CheatManager.Start()
 		end
 		local state = stateFor(player)
 		local phase = roundState:GetAttribute("Phase")
-		local canChange = not PracticeManager.IsInPractice(player)
+		local canChange = ParticipationManager.IsEligible(player)
+			and not PracticeManager.IsInPractice(player)
 			and (phase == "Prep" or (phase == "Firefight" and state.active[cheat.id] == true))
 		if not canChange then
 			return false, "Intensity cannot be changed right now.", snapshot(player)
@@ -891,7 +902,11 @@ function CheatManager.Start()
 		if player.Parent ~= Players then
 			return false, "Player unavailable.", emptySnapshot()
 		end
-		if roundState:GetAttribute("Phase") ~= "Prep" or PracticeManager.IsInPractice(player) then
+		if
+			roundState:GetAttribute("Phase") ~= "Prep"
+			or not ParticipationManager.IsEligible(player)
+			or PracticeManager.IsInPractice(player)
+		then
 			return false, "Choose a utility during Prep.", snapshot(player)
 		end
 		if typeof(id) ~= "string" or not CheatsConfig.Utilities[id] then
@@ -908,7 +923,11 @@ function CheatManager.Start()
 		if player.Parent ~= Players then
 			return false, "Player unavailable.", emptySnapshot()
 		end
-		if roundState:GetAttribute("Phase") ~= "Firefight" or PracticeManager.IsInPractice(player) then
+		if
+			roundState:GetAttribute("Phase") ~= "Firefight"
+			or not ParticipationManager.IsEligible(player)
+			or PracticeManager.IsInPractice(player)
+		then
 			return false, "Abilities can only be activated during Firefight.", snapshot(player)
 		end
 		if typeof(requestedId) ~= "string" then
@@ -1033,11 +1052,12 @@ function CheatManager.Start()
 			if id == "stabilizer" then
 				charges.stabilizer = 0
 			end
-			if player.Parent ~= Players then
+			local connectedPlayer = Players:GetPlayerByUserId(userId)
+			if not connectedPlayer then
 				return
 			end
 			if id == "spinbot" then
-				local currentCharacter = player.Character
+				local currentCharacter = connectedPlayer.Character
 				local currentHumanoid = if currentCharacter
 					then currentCharacter:FindFirstChildOfClass("Humanoid")
 					else nil
@@ -1047,15 +1067,15 @@ function CheatManager.Start()
 					and currentHumanoid.Health > 0
 					and roundState:GetAttribute("Phase") == "Firefight"
 				then
-					applyMovementForPlayer(player, currentCharacter)
+					applyMovementForPlayer(connectedPlayer, currentCharacter)
 				else
-					clearSpinState(player)
+					clearSpinState(connectedPlayer)
 				end
 			end
-			local currentState = states[player]
+			local currentState = states[connectedPlayer]
 			if currentState then
 				currentState.revision += 1
-				fireChanged(player)
+				fireChanged(connectedPlayer)
 			end
 		end)
 
@@ -1087,6 +1107,7 @@ function CheatManager.Start()
 			CombatAbilities.Clear()
 		end
 		if phase == "Intermission" then
+			table.clear(detachedStates)
 			table.clear(cheatedThisRound)
 			table.clear(activeUntilByUserId)
 			table.clear(cooldownUntilByUserId)

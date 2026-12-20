@@ -225,6 +225,9 @@ function CosmeticManager.Start()
 		end
 
 		local state = ensurePlayerState(player)
+		if not DataManager.IsAvailable(player) then
+			return false, "Profile store unavailable. Try rejoining later.", cloneSnapshot(state)
+		end
 		if roundState:GetAttribute("Phase") ~= "Intermission" then
 			return false, "Cosmetic Shop is only open during Intermission.", cloneSnapshot(state)
 		end
@@ -265,6 +268,9 @@ function CosmeticManager.Start()
 		end
 
 		local state = ensurePlayerState(player)
+		if not DataManager.IsAvailable(player) then
+			return false, "Profile store unavailable. Try rejoining later.", cloneSnapshot(state)
+		end
 		local phase = roundState:GetAttribute("Phase")
 		if phase ~= "Intermission" and phase ~= "Prep" then
 			return false, "Cannot change cosmetics during active round.", cloneSnapshot(state)

@@ -199,9 +199,6 @@ function MatchStats.Start()
 	end
 
 	Players.PlayerAdded:Connect(setup)
-	Players.PlayerRemoving:Connect(function(player: Player)
-		matchData[player.UserId] = nil
-	end)
 	for _, player in Players:GetPlayers() do
 		setup(player)
 	end

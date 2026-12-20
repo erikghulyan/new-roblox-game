@@ -1,6 +1,7 @@
 --!strict
 
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -10,8 +11,19 @@ local CheatManager = require(script.Parent.CheatManager)
 local CoinsManager = require(script.Parent.CoinsManager)
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
+local ParticipationManager = require(script.Parent.ParticipationManager)
 local TribunalManager = require(script.Parent.TribunalManager)
 type Phase = Config.Phase
+type MatchSummaryPayload = {
+	matchNumber: number,
+	mapName: string,
+	duration: number,
+	topFragger: MatchStats.AwardEntry?,
+	masterGaslighter: MatchStats.AwardEntry?,
+	topDetective: MatchStats.AwardEntry?,
+	standings: { MatchStats.StandingEntry },
+	bankedByUserId: { [string]: number },
+}
 
 local RoundManager = {}
 local started = false
@@ -168,14 +180,36 @@ end
 
 local function runPhase(state: Folder, phase: Phase)
 	local duration = Config.PhaseDurations[phase]
-	local deadline = time() + duration
+	ParticipationManager.EnterPhase(phase)
 	state:SetAttribute("RemainingTime", duration)
 	state:SetAttribute("Phase", phase)
+	if phase == "Intermission" then
+		while #Players:GetPlayers() == 0 do
+			state:SetAttribute("WaitingForPlayers", true)
+			state:SetAttribute("RemainingTime", 0)
+			task.wait(0.25)
+		end
+		state:SetAttribute("WaitingForPlayers", false)
+		state:SetAttribute("RemainingTime", duration)
+	end
+	local deadline = time() + duration
 	print(string.format("[RoundManager] %s (%ds)", phase, duration))
 
 	local remaining = duration
 	while remaining > 0 do
 		task.wait(math.min(0.1, remaining))
+		if #Players:GetPlayers() == 0 then
+			if phase ~= "Intermission" then
+				state:SetAttribute("RemainingTime", 0)
+				return
+			end
+			state:SetAttribute("WaitingForPlayers", true)
+			while #Players:GetPlayers() == 0 do
+				task.wait(0.25)
+			end
+			state:SetAttribute("WaitingForPlayers", false)
+			deadline = time() + remaining
+		end
 		local nextRemaining = math.max(0, math.ceil(deadline - time()))
 		if nextRemaining ~= remaining then
 			remaining = nextRemaining
@@ -207,11 +241,22 @@ function RoundManager.Start()
 	local matchSummaryEvent = Instance.new("RemoteEvent")
 	matchSummaryEvent.Name = "MatchSummaryEvent"
 	matchSummaryEvent.Parent = matchRemotes
+	local currentSummary: MatchSummaryPayload? = nil
+	local getMatchSummary = Instance.new("RemoteFunction")
+	getMatchSummary.Name = "GetMatchSummary"
+	getMatchSummary.Parent = matchRemotes
+	getMatchSummary.OnServerInvoke = function(player: Player): MatchSummaryPayload?
+		if player.Parent ~= Players or state:GetAttribute("Phase") ~= "MatchSummary" then
+			return nil
+		end
+		return currentSummary
+	end
 	matchRemotes.Parent = ReplicatedStorage
 
 	ensureMatchPodium()
 
 	task.spawn(function()
+		local sessionId = HttpService:GenerateGUID(false)
 		local matchNumber = 1
 		while true do
 			local map = ArenaManager.SelectMap(matchNumber)
@@ -224,6 +269,7 @@ function RoundManager.Start()
 				for _, phase in Config.PhaseOrder do
 					if phase == "Tribunal" then
 						if TribunalManager.ShouldRunTribunal() then
+							ParticipationManager.EnterPhase("Tribunal")
 							state:SetAttribute("Phase", "Tribunal")
 							TribunalManager.RunTribunal(state)
 						else
@@ -242,17 +288,19 @@ function RoundManager.Start()
 
 			local connectedPlayers = Players:GetPlayers()
 			local bankedByUserId: { [string]: number } = {}
-			for _, player in connectedPlayers do
-				local bankableCoins = CoinsManager.GetBankableMatchCoins(player)
-				if bankableCoins > 0 then
-					DataManager.AddLobbyCoins(player, bankableCoins)
+			local matchKey = sessionId .. ":" .. tostring(matchNumber)
+			for userId, bankableCoins in CoinsManager.GetBankableWallets() do
+				if DataManager.BankMatchCoins(userId, matchKey, bankableCoins) then
+					bankedByUserId[tostring(userId)] = bankableCoins
+					task.spawn(DataManager.SaveUser, userId)
 				end
-				bankedByUserId[tostring(player.UserId)] = bankableCoins
-				DataManager.SavePlayer(player)
+			end
+			for _, player in connectedPlayers do
+				task.spawn(DataManager.SavePlayer, player)
 			end
 
 			local summary = MatchStats.ComputeMatchSummary(connectedPlayers)
-			local payload = {
+			local payload: MatchSummaryPayload = {
 				matchNumber = matchNumber,
 				mapName = map.displayName,
 				duration = Config.PhaseDurations.MatchSummary,
@@ -276,6 +324,7 @@ function RoundManager.Start()
 				end
 			end
 
+			currentSummary = payload
 			matchSummaryEvent:FireAllClients(payload)
 			print(
 				string.format(
@@ -285,6 +334,7 @@ function RoundManager.Start()
 				)
 			)
 			runPhase(state, "MatchSummary")
+			currentSummary = nil
 
 			MatchStats.ResetMatch()
 			CoinsManager.ResetAllMatchCoins()

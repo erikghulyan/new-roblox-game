@@ -720,7 +720,7 @@ local wasApplyingFov = false
 local function onRenderStep(dt: number)
 	local weapon = getCurrentWeapon()
 	local phase = roundState:GetAttribute("Phase")
-	local inFirefight = phase == "Firefight"
+	local inFirefight = phase == "Firefight" and player:GetAttribute("WaitingForRound") ~= true
 	local inPractice = player:GetAttribute("InPractice") == true and (phase == "Intermission" or phase == "Prep")
 	local combatActive = inFirefight or inPractice
 	local killcamActive = player:GetAttribute("KillcamActive") == true
@@ -832,7 +832,7 @@ RunService:BindToRenderStep("WeaponRecoilAndCrosshair", Enum.RenderPriority.Came
 
 local function updateState()
 	local phase = roundState:GetAttribute("Phase")
-	local inFirefight = phase == "Firefight"
+	local inFirefight = phase == "Firefight" and player:GetAttribute("WaitingForRound") ~= true
 	local inPractice = player:GetAttribute("InPractice") == true and (phase == "Intermission" or phase == "Prep")
 	local combatActive = inFirefight or inPractice
 	local killcamActive = player:GetAttribute("KillcamActive") == true
@@ -924,6 +924,7 @@ player:GetAttributeChangedSignal("FlagMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("AnyMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("TribunalReplayActive"):Connect(updateState)
 player:GetAttributeChangedSignal("InPractice"):Connect(updateState)
+player:GetAttributeChangedSignal("WaitingForRound"):Connect(updateState)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updateState)
 InputDevice.OnDeviceChanged(function()
 	updateAmmo()

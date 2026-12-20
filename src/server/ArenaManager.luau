@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local MapConfig = require(ReplicatedStorage.Shared.MapConfig)
 local ArenaLayouts = require(script.Parent.ArenaLayouts)
+local ParticipationManager = require(script.Parent.ParticipationManager)
 
 local ArenaManager = {}
 
@@ -457,7 +458,7 @@ function ArenaManager.GetBestSpawnCFrame(player: Player?): CFrame
 
 	local opponents: { OpponentInfo } = {}
 	for _, other in Players:GetPlayers() do
-		if other == player or other.Parent ~= Players then
+		if other == player or other.Parent ~= Players or not ParticipationManager.IsEligible(other) then
 			continue
 		end
 		local character = other.Character

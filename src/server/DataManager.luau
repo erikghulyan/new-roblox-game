@@ -2,6 +2,7 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -26,6 +27,8 @@ export type PlayerProfile = {
 	unlockedCosmetics: { [string]: { [string]: boolean } },
 	equippedCosmetics: { [string]: string },
 	stats: LifetimeStats,
+	saveReceipts: { string },
+	bankReceipts: { string },
 }
 
 local DATASTORE_NAME = "HackusationPlayerData_v1"
@@ -39,6 +42,13 @@ local profiles: { [number]: PlayerProfile } = {}
 local loadingProfiles: { [number]: boolean } = {}
 local dirty: { [number]: boolean } = {}
 local memoryStore: { [number]: PlayerProfile } = {}
+local available: { [number]: boolean } = {}
+local saving: { [number]: boolean } = {}
+local savedProfiles: { [number]: PlayerProfile } = {}
+type SaveBatch = { id: string, baseline: PlayerProfile, snapshot: PlayerProfile }
+local pendingSaves: { [number]: SaveBatch } = {}
+local MAX_ATTEMPTS = 3
+local MAX_RECEIPTS = 128
 
 local function logFallbackOnce()
 	if fallbackLogged then
@@ -106,6 +116,8 @@ local function createDefaultProfile(): PlayerProfile
 		unlockedCosmetics = defaultOwnedCosmetics(),
 		equippedCosmetics = defaultEquippedCosmetics(),
 		stats = defaultStats(),
+		saveReceipts = {},
+		bankReceipts = {},
 	}
 end
 
@@ -120,7 +132,31 @@ local function cloneProfile(profile: PlayerProfile): PlayerProfile
 		unlockedCosmetics = ownedCopy,
 		equippedCosmetics = table.clone(profile.equippedCosmetics),
 		stats = table.clone(profile.stats),
+		saveReceipts = table.clone(profile.saveReceipts),
+		bankReceipts = table.clone(profile.bankReceipts),
 	}
+end
+
+local function appendReceipt(receipts: { string }, receipt: string)
+	if table.find(receipts, receipt) then
+		return
+	end
+	table.insert(receipts, receipt)
+	if #receipts > MAX_RECEIPTS then
+		table.remove(receipts, 1)
+	end
+end
+
+local function sanitizeReceipts(raw: unknown): { string }
+	local receipts: { string } = {}
+	if typeof(raw) == "table" then
+		for _, value in raw :: { unknown } do
+			if typeof(value) == "string" and #value <= 100 then
+				appendReceipt(receipts, value)
+			end
+		end
+	end
+	return receipts
 end
 
 local function sanitizeProfile(raw: unknown): PlayerProfile
@@ -137,6 +173,8 @@ local function sanitizeProfile(raw: unknown): PlayerProfile
 		profile.lobbyCoins = Config.StartingLobbyCoins
 	end
 	profile.tutorialCompleted = tbl.tutorialCompleted == true
+	profile.saveReceipts = sanitizeReceipts(tbl.saveReceipts)
+	profile.bankReceipts = sanitizeReceipts(tbl.bankReceipts)
 
 	if typeof(tbl.unlockedCosmetics) == "table" then
 		local rawOwned = tbl.unlockedCosmetics :: { [unknown]: unknown }
@@ -186,6 +224,7 @@ end
 
 local function syncLobbyCoinsAttribute(player: Player, profile: PlayerProfile)
 	if player.Parent == Players then
+		player:SetAttribute("ProfileAvailable", available[player.UserId] == true)
 		player:SetAttribute("LobbyCoins", profile.lobbyCoins)
 		player:SetAttribute("TutorialCompleted", profile.tutorialCompleted == true)
 	end
@@ -207,24 +246,40 @@ local function loadProfile(player: Player): PlayerProfile
 
 	loadingProfiles[userId] = true
 	local loadedRaw: unknown = nil
+	local loaded = false
 	if not useMemoryFallback and dataStore then
 		local store = dataStore
-		local ok, result = pcall(function()
-			return store:GetAsync("player_" .. tostring(userId))
-		end)
-		if ok then
-			loadedRaw = result
-		elseif RunService:IsStudio() then
-			useMemoryFallback = true
-			logFallbackOnce()
-			loadedRaw = memoryStore[userId]
+		for attempt = 1, MAX_ATTEMPTS do
+			local ok, result = pcall(function()
+				return store:GetAsync("player_" .. tostring(userId))
+			end)
+			if ok then
+				loadedRaw = result
+				loaded = true
+				break
+			end
+			if RunService:IsStudio() then
+				useMemoryFallback = true
+				logFallbackOnce()
+				break
+			end
+			if attempt < MAX_ATTEMPTS then
+				task.wait(attempt)
+			end
 		end
-	elseif useMemoryFallback then
+	end
+	if useMemoryFallback then
 		loadedRaw = memoryStore[userId]
+		loaded = true
+	end
+	available[userId] = loaded
+	if not loaded then
+		warn("[DataManager] Profile unavailable after bounded retries.")
 	end
 
 	local profile = sanitizeProfile(loadedRaw)
 	profiles[userId] = profile
+	savedProfiles[userId] = cloneProfile(profile)
 	dirty[userId] = false
 	loadingProfiles[userId] = nil
 	syncLobbyCoinsAttribute(player, profile)
@@ -240,6 +295,9 @@ function DataManager.SetTutorialCompleted(player: Player, completed: boolean)
 		return
 	end
 	local profile = loadProfile(player)
+	if not available[player.UserId] then
+		return
+	end
 	local flag = completed == true
 	if profile.tutorialCompleted ~= flag then
 		profile.tutorialCompleted = flag
@@ -263,6 +321,9 @@ function DataManager.AddLobbyCoins(player: Player, amount: number): boolean
 		return false
 	end
 	local profile = loadProfile(player)
+	if not available[player.UserId] then
+		return false
+	end
 	if amount > Config.MaxCoins - profile.lobbyCoins then
 		profile.lobbyCoins = Config.MaxCoins
 	else
@@ -281,6 +342,9 @@ function DataManager.DeductLobbyCoins(player: Player, amount: number): boolean
 		return false
 	end
 	local profile = loadProfile(player)
+	if not available[player.UserId] then
+		return false
+	end
 	if amount > profile.lobbyCoins then
 		return false
 	end
@@ -299,6 +363,9 @@ function DataManager.IncrementStat(player: Player, statKey: StatKey, delta: numb
 		return
 	end
 	local profile = loadProfile(player)
+	if not available[player.UserId] then
+		return
+	end
 	if statKey == "kills" then
 		profile.stats.kills = math.min(Config.MaxCoins, profile.stats.kills + step)
 	elseif statKey == "deaths" then
@@ -325,6 +392,9 @@ function DataManager.RecordBestStreak(player: Player, streak: number)
 		return
 	end
 	local profile = loadProfile(player)
+	if not available[player.UserId] then
+		return
+	end
 	if streak > profile.stats.bestUndetectedStreak then
 		profile.stats.bestUndetectedStreak = streak
 		dirty[player.UserId] = true
@@ -340,6 +410,9 @@ function DataManager.SetCosmetics(
 		return
 	end
 	local profile = loadProfile(player)
+	if not available[player.UserId] then
+		return
+	end
 	local cleanOwned = defaultOwnedCosmetics()
 	for _, category in CosmeticsConfig.CategoryOrder do
 		local catalog = CosmeticsConfig.ItemsByCategoryAndId[category]
@@ -366,33 +439,135 @@ function DataManager.SetCosmetics(
 	dirty[player.UserId] = true
 end
 
-function DataManager.SavePlayer(player: Player)
-	local userId = player.UserId
+-- Merge only changes made since this server loaded or last saved the profile.
+-- A receipt makes a retry safe even if Roblox committed the previous request before it failed.
+local function mergeChanges(remote: PlayerProfile, baseline: PlayerProfile, snapshot: PlayerProfile): PlayerProfile
+	remote.lobbyCoins = math.clamp(remote.lobbyCoins + snapshot.lobbyCoins - baseline.lobbyCoins, 0, Config.MaxCoins)
+	remote.tutorialCompleted = remote.tutorialCompleted or snapshot.tutorialCompleted
+	for category, items in snapshot.unlockedCosmetics do
+		for id, owned in items do
+			if owned then
+				remote.unlockedCosmetics[category][id] = true
+			end
+		end
+		local nextEquip = snapshot.equippedCosmetics[category]
+		if nextEquip ~= baseline.equippedCosmetics[category] and remote.unlockedCosmetics[category][nextEquip] then
+			remote.equippedCosmetics[category] = nextEquip
+		end
+	end
+	local statsKeys: { StatKey } =
+		{ "kills", "deaths", "correctBans", "undetectedStreaks", "falseBansSurvived", "timesBanned" }
+	for _, key in statsKeys do
+		remote.stats[key] =
+			math.clamp(remote.stats[key] + (snapshot.stats[key] - baseline.stats[key]), 0, Config.MaxCoins)
+	end
+	remote.stats.bestUndetectedStreak = math.max(remote.stats.bestUndetectedStreak, snapshot.stats.bestUndetectedStreak)
+	for _, receipt in snapshot.bankReceipts do
+		appendReceipt(remote.bankReceipts, receipt)
+	end
+	return remote
+end
+
+function DataManager.IsAvailable(player: Player): boolean
+	loadProfile(player)
+	return available[player.UserId] == true
+end
+
+function DataManager.BankMatchCoins(userId: number, matchKey: string, amount: number): boolean
 	local profile = profiles[userId]
-	if not profile then
-		return
+	if not profile or not available[userId] or not isValidNonNegativeInt(amount) or amount == 0 then
+		return false
 	end
-	if useMemoryFallback or not dataStore then
-		memoryStore[userId] = cloneProfile(profile)
+	if table.find(profile.bankReceipts, matchKey) then
+		return true
+	end
+	appendReceipt(profile.bankReceipts, matchKey)
+	profile.lobbyCoins = math.min(Config.MaxCoins, profile.lobbyCoins + amount)
+	dirty[userId] = true
+	local player = Players:GetPlayerByUserId(userId)
+	if player then
+		syncLobbyCoinsAttribute(player, profile)
+	end
+	return true
+end
+
+function DataManager.SaveUser(userId: number): boolean
+	if saving[userId] then
+		while saving[userId] do
+			task.wait(0.05)
+		end
+	end
+	local profile = profiles[userId]
+	if not profile or not available[userId] then
+		return false
+	end
+	if not dirty[userId] and not pendingSaves[userId] then
+		return true
+	end
+	saving[userId] = true
+	local batch = pendingSaves[userId]
+	if not batch then
+		batch =
+			{ id = HttpService:GenerateGUID(false), baseline = savedProfiles[userId], snapshot = cloneProfile(profile) }
+		pendingSaves[userId] = batch
 		dirty[userId] = false
-		return
 	end
-	if not dirty[userId] then
-		return
+	-- Freeze the batch until success. Any newer mutation remains dirty for a later save.
+	local result: PlayerProfile? = nil
+	if useMemoryFallback then
+		local remote = sanitizeProfile(memoryStore[userId])
+		if not table.find(remote.saveReceipts, batch.id) then
+			remote = mergeChanges(remote, batch.baseline, batch.snapshot)
+			appendReceipt(remote.saveReceipts, batch.id)
+		end
+		memoryStore[userId] = cloneProfile(remote)
+		result = remote
+	elseif dataStore then
+		local store = dataStore
+		local currentBatch = batch
+		for attempt = 1, MAX_ATTEMPTS do
+			local ok, raw = pcall(function()
+				return store:UpdateAsync("player_" .. tostring(userId), function(old)
+					local remote = sanitizeProfile(old)
+					if not table.find(remote.saveReceipts, currentBatch.id) then
+						remote = mergeChanges(remote, currentBatch.baseline, currentBatch.snapshot)
+						appendReceipt(remote.saveReceipts, currentBatch.id)
+					end
+					return remote
+				end)
+			end)
+			if ok and raw ~= nil then
+				result = sanitizeProfile(raw)
+				break
+			end
+			if attempt < MAX_ATTEMPTS then
+				task.wait(attempt)
+			end
+		end
 	end
-	local snapshot = cloneProfile(profile)
-	local store = dataStore
-	local ok = pcall(function()
-		store:SetAsync("player_" .. tostring(userId), snapshot)
-	end)
-	if ok then
-		dirty[userId] = false
-	elseif RunService:IsStudio() then
-		useMemoryFallback = true
-		logFallbackOnce()
-		memoryStore[userId] = snapshot
-		dirty[userId] = false
+	if result then
+		savedProfiles[userId] = cloneProfile(result)
+		pendingSaves[userId] = nil
+		local current = profiles[userId]
+		if current then
+			-- Preserve any changes made during the yielding DataStore call.
+			local merged = mergeChanges(result, batch.snapshot, current)
+			profiles[userId] = merged
+			local player = Players:GetPlayerByUserId(userId)
+			if player then
+				syncLobbyCoinsAttribute(player, merged)
+			end
+		end
+	else
+		dirty[userId] = true
+		warn("[DataManager] Save unavailable; retained pending profile changes for retry.")
 	end
+	saving[userId] = nil
+	return result ~= nil
+end
+
+function DataManager.SavePlayer(player: Player)
+	DataManager.SaveUser(player.UserId)
 end
 
 function DataManager.Start()
@@ -410,7 +585,7 @@ function DataManager.Start()
 		end)
 		if ok and result then
 			dataStore = result
-		else
+		elseif RunService:IsStudio() then
 			useMemoryFallback = true
 			logFallbackOnce()
 		end
@@ -421,16 +596,39 @@ function DataManager.Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		DataManager.SavePlayer(player)
-		profiles[player.UserId] = nil
-		dirty[player.UserId] = nil
+		if not available[player.UserId] then
+			profiles[player.UserId] = nil
+			savedProfiles[player.UserId] = nil
+		end
 	end)
 	for _, player in Players:GetPlayers() do
 		loadProfile(player)
 	end
 
+	task.spawn(function()
+		while true do
+			task.wait(60)
+			for userId in profiles do
+				if dirty[userId] or pendingSaves[userId] then
+					task.spawn(DataManager.SaveUser, userId)
+				end
+			end
+		end
+	end)
 	game:BindToClose(function()
-		for _, player in Players:GetPlayers() do
-			DataManager.SavePlayer(player)
+		local remaining = 0
+		for userId in profiles do
+			if dirty[userId] or pendingSaves[userId] then
+				remaining += 1
+				task.spawn(function()
+					DataManager.SaveUser(userId)
+					remaining -= 1
+				end)
+			end
+		end
+		local deadline = time() + 25
+		while remaining > 0 and time() < deadline do
+			task.wait(0.1)
 		end
 	end)
 end

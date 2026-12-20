@@ -152,13 +152,15 @@ Solo Studio QA used temporarily shortened phase durations and confirmed 10/12/12
 
 ## Milestone 22: Match lifecycle, reconnects and save reliability
 
-**Status:** Queued. Depends on Milestones 11, 13 and 21.
+**Status:** Implemented and verified (solo Studio simulated late-entry eligibility, legacy migration and retry QA; real multi-client reconnect, empty server and live DataStore recovery remain release QA checks). Depends on Milestones 11, 13 and 21.
 
-- [ ] Formalize match participation and eligibility for late joins. A late join receives the current phase and compatible UI, waits in the safe lobby until the next Prep if Firefight/Tribunal is already running, and can enter the next eligible round without duplicate starter credit.
-- [ ] Track session match/round identity, pending and settled ledger, match-only credit, owned scripts/loadout, and vote/flag eligibility by user ID. Restore eligible state on same-server reconnect without rerolling starter grants, pending balance or verdict. Explicitly handle the departure of the defendant, killer and voter.
-- [ ] Harden DataManager profile load/save and legacy migration. Preserve existing DataStore key, locked balances and unlocks, use bounded retries and idempotent match-banking transactions; retain Studio in-memory fallback. Do not grant new permanent balances when profile load failed or duplicate a previous bank operation.
-- [ ] Add clear UI for waiting to join, reconnect/late join and profile-store unavailable states. Empty lobbies pause safely or return to waiting; matches resume only with valid participants. Do not mint competitive coins from practice or empty matches.
-- [ ] Verify mid-Prep/Firefight/Tribunal joins, same-server leave/rejoin, empty lobby, disconnect during settlement/banking, repeated profile retries and migration with prior cosmetics/lobby coins. Test no phantom awards, duplicate settlement or permanent data loss. Use simulated Studio cases and document unavailable live DataStore tests.
+- [x] Formalize match participation and eligibility for late joins. A late join receives the current phase and compatible UI, waits in the safe lobby until the next Prep if Firefight/Tribunal is already running, and can enter the next eligible round without duplicate starter credit.
+- [x] Track session match/round identity, pending and settled ledger, match-only credit, owned scripts/loadout, and vote/flag eligibility by user ID. Restore eligible state on same-server reconnect without rerolling starter grants, pending balance or verdict. Explicitly handle the departure of the defendant, killer and voter.
+- [x] Harden DataManager profile load/save and legacy migration. Preserve existing DataStore key, locked balances and unlocks, use bounded retries and idempotent match-banking transactions; retain Studio in-memory fallback. Do not grant new permanent balances when profile load failed or duplicate a previous bank operation.
+- [x] Add clear UI for waiting to join, reconnect/late join and profile-store unavailable states. Empty lobbies pause safely or return to waiting; matches resume only with valid participants. Do not mint competitive coins from practice or empty matches.
+- [x] Verify mid-Prep/Firefight/Tribunal joins, same-server leave/rejoin, empty lobby, disconnect during settlement/banking, repeated profile retries and migration with prior cosmetics/lobby coins. Test no phantom awards, duplicate settlement or permanent data loss. Use simulated Studio cases and document unavailable live DataStore tests.
+
+Verification: Studio in-memory fixture seeded 125 legacy lobbyPoints, an owned/equipped Golden Gavel and seven kills. A 25-coin bank, duplicate request, simulated committed write with lost response, and subsequent 40-coin bank converged on 190 coins with no repeat credit and original ownership/stat intact. Simulated late entry rejected firing and utility use and kept the camera Classic, then next Prep eligibility restored first-person combat without duplicate starter credit. The standard configuration booted into Firefight with no script errors. Real same-server leave/rejoin, defendant departure/voter behavior, empty-server restart and live DataStore failure still require multiplayer/live testing.
 
 ## Milestone 23: Cosmetic progression, achievements and retention
 

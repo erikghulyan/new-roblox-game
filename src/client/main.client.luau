@@ -208,7 +208,13 @@ local function updateWallet()
 	else
 		walletLabel.Text = string.format("%s Coins", formatCoins(confirmed))
 	end
-	if starterCredit > 0 then
+	if player:GetAttribute("ProfileAvailable") == false then
+		walletPanel.Size = UDim2.fromOffset(290, 42)
+		walletLabel.Size = UDim2.new(1, -16, 0, 20)
+		walletLabel.Position = UDim2.fromOffset(8, 4)
+		walletStarterLabel.Text = "Profile unavailable - lobby rewards paused"
+		walletStarterLabel.Visible = true
+	elseif starterCredit > 0 then
 		walletPanel.Size = UDim2.fromOffset(290, 42)
 		walletLabel.Size = UDim2.new(1, -16, 0, 20)
 		walletLabel.Position = UDim2.fromOffset(8, 4)
@@ -284,13 +290,21 @@ local function updateHud()
 	local roundNum = if typeof(rawRound) == "number" and rawRound >= 1 then math.floor(rawRound) else 1
 	local roundsPerMatch = if typeof(rawTotal) == "number" and rawTotal >= 1 then math.floor(rawTotal) else 5
 
-	if phase == "MatchSummary" then
+	if player:GetAttribute("WaitingForRound") == true then
+		phaseLabel.Text = "JOIN NEXT ROUND"
+		roundLabel.Text = "Waiting in lobby"
+	elseif roundState:GetAttribute("WaitingForPlayers") == true then
+		phaseLabel.Text = "WAITING"
+		roundLabel.Text = "Waiting for players"
+	elseif phase == "MatchSummary" then
 		phaseLabel.Text = "MATCH COMPLETE"
 		roundLabel.Text = "MATCH SUMMARY"
 	else
 		phaseLabel.Text = if typeof(phase) == "string" then phase else "Waiting"
 		local mapName = roundState:GetAttribute("MapName")
-		if phase == "Intermission" and typeof(mapName) == "string" then
+		if player:GetAttribute("RejoinedRound") == true then
+			roundLabel.Text = string.format("Reconnected | R%d/%d", roundNum, roundsPerMatch)
+		elseif phase == "Intermission" and typeof(mapName) == "string" then
 			roundLabel.Text = string.format("%s  |  R%d/%d", mapName, roundNum, roundsPerMatch)
 		else
 			roundLabel.Text = string.format("ROUND %d / %d", roundNum, roundsPerMatch)
@@ -310,6 +324,10 @@ roundState:GetAttributeChangedSignal("RemainingTime"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundNumber"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundsPerMatch"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("MapName"):Connect(updateHud)
+roundState:GetAttributeChangedSignal("WaitingForPlayers"):Connect(updateHud)
+player:GetAttributeChangedSignal("WaitingForRound"):Connect(updateHud)
+player:GetAttributeChangedSignal("RejoinedRound"):Connect(updateHud)
+player:GetAttributeChangedSignal("ProfileAvailable"):Connect(updateWallet)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateWallet)
 player:GetAttributeChangedSignal("StarterCredit"):Connect(updateWallet)
 

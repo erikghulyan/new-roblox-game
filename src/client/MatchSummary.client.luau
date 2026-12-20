@@ -399,3 +399,15 @@ updateVisibility()
 gui.Parent = playerGui
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizePanel)
 resizePanel()
+task.spawn(function()
+	local getMatchSummary = matchRemotes:WaitForChild("GetMatchSummary") :: RemoteFunction
+	if roundState:GetAttribute("Phase") ~= "MatchSummary" then
+		return
+	end
+	local ok, payload = pcall(function()
+		return getMatchSummary:InvokeServer()
+	end)
+	if ok and typeof(payload) == "table" and roundState:GetAttribute("Phase") == "MatchSummary" then
+		applyPayload(payload)
+	end
+end)

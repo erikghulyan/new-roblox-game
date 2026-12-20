@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.CheatsConfig)
 local ArenaManager = require(script.Parent.ArenaManager)
+local ParticipationManager = require(script.Parent.ParticipationManager)
 
 type Decoy = { model: Model, position: Vector3 }
 type Jam = { endsAt: number, highlight: Highlight }
@@ -26,6 +27,7 @@ end
 
 local function opponent(shooter: Player, target: Player): boolean
 	return shooter ~= target
+		and ParticipationManager.IsEligible(target)
 		and (shooter.Neutral or target.Neutral or shooter.Team == nil or shooter.Team ~= target.Team)
 end
 

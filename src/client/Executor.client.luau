@@ -231,7 +231,7 @@ local function updateEspPulse(dt: number)
 
 	local maxRange = spec.range
 	for _, target in Players:GetPlayers() do
-		if target ~= player and target.Parent == Players then
+		if target ~= player and target.Parent == Players and target:GetAttribute("WaitingForRound") ~= true then
 			local targetRoot = getLivingRoot(target)
 			local opponent = player.Neutral or target.Neutral or player.Team == nil or player.Team ~= target.Team
 			if
@@ -535,7 +535,9 @@ end
 
 local function updateAbilityHud()
 	local phase = roundState:GetAttribute("Phase")
-	local shouldShow = phase == "Firefight" and player:GetAttribute("KillcamActive") ~= true
+	local shouldShow = phase == "Firefight"
+		and player:GetAttribute("WaitingForRound") ~= true
+		and player:GetAttribute("KillcamActive") ~= true
 	abilityBar.Visible = shouldShow
 	local stabilizationActive = shouldShow
 		and (activeEnds.stabilizer or 0) > os.clock()
@@ -1060,6 +1062,7 @@ end)
 local heartbeatConnection = RunService.Heartbeat:Connect(function(dt: number)
 	updateEspPulse(dt)
 	context.Enabled = roundState:GetAttribute("Phase") == "Firefight"
+		and player:GetAttribute("WaitingForRound") ~= true
 		and player:GetAttribute("AnyMenuOpen") ~= true
 		and player:GetAttribute("KillcamActive") ~= true
 	updateAbilityHud()
@@ -1106,6 +1109,7 @@ coins:GetPropertyChangedSignal("Value"):Connect(updateRows)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateRows)
 player:GetAttributeChangedSignal("StarterCredit"):Connect(updateRows)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
+player:GetAttributeChangedSignal("WaitingForRound"):Connect(updatePhase)
 player:GetAttributeChangedSignal(CosmeticsConfig.AttributeNames.executorTheme):Connect(applyTheme)
 applyTheme()
 updatePhase()

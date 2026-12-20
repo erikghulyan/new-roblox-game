@@ -14,6 +14,7 @@ local PracticeManager = require(script.Parent.PracticeManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
 local TribunalManager = require(script.Parent.TribunalManager)
+local ParticipationManager = require(script.Parent.ParticipationManager)
 
 type WeaponId = Config.WeaponId
 type WeaponSpec = Config.WeaponSpec
@@ -29,6 +30,7 @@ type WeaponState = {
 
 local WeaponServer = {}
 local states: { [Player]: WeaponState } = {}
+local detachedStates: { [number]: WeaponState } = {}
 local purchaseLocks: { [Player]: boolean } = {}
 local lastReloadRequest: { [Player]: number } = {}
 local started = false
@@ -48,6 +50,7 @@ end
 
 local function isOpponent(shooter: Player, target: Player): boolean
 	return shooter ~= target
+		and ParticipationManager.IsEligible(target)
 		and (shooter.Neutral or target.Neutral or shooter.Team == nil or shooter.Team ~= target.Team)
 end
 
@@ -246,8 +249,13 @@ function WeaponServer.Start()
 			return nil, nil
 		end
 		local phase = roundState:GetAttribute("Phase")
-		local canFight = phase == "Firefight"
-			or (PracticeManager.IsInPractice(player) and (phase == "Intermission" or phase == "Prep"))
+		local remaining = roundState:GetAttribute("RemainingTime")
+		local canFight = (
+			phase == "Firefight"
+			and typeof(remaining) == "number"
+			and remaining > 0
+			and ParticipationManager.IsEligible(player)
+		) or (PracticeManager.IsInPractice(player) and (phase == "Intermission" or phase == "Prep"))
 		if not canFight then
 			return nil, nil
 		end
@@ -273,15 +281,17 @@ function WeaponServer.Start()
 	local function initState(player: Player): WeaponState
 		local defaultId = Config.DefaultWeaponId
 		local defaultWeapon = getWeaponSpec(defaultId)
-		local state: WeaponState = {
-			equippedWeaponId = defaultId,
-			owned = { [defaultId] = true },
-			ammo = defaultWeapon.magSize,
-			lastShot = -math.huge,
-			reloading = false,
-			reloadToken = 0,
-		}
+		local state: WeaponState = detachedStates[player.UserId]
+			or {
+				equippedWeaponId = defaultId,
+				owned = { [defaultId] = true },
+				ammo = defaultWeapon.magSize,
+				lastShot = -math.huge,
+				reloading = false,
+				reloadToken = 0,
+			}
 		states[player] = state
+		detachedStates[player.UserId] = nil
 		publish(player, state)
 		return state
 	end
@@ -327,6 +337,12 @@ function WeaponServer.Start()
 
 	Players.PlayerAdded:Connect(setup)
 	Players.PlayerRemoving:Connect(function(player)
+		local state = states[player]
+		if state then
+			state.reloadToken += 1
+			state.reloading = false
+			detachedStates[player.UserId] = state
+		end
 		states[player] = nil
 		purchaseLocks[player] = nil
 		lastReloadRequest[player] = nil
@@ -338,6 +354,7 @@ function WeaponServer.Start()
 	roundState:GetAttributeChangedSignal("Phase"):Connect(function()
 		local phase = roundState:GetAttribute("Phase")
 		if phase == "Intermission" then
+			table.clear(detachedStates)
 			for _, player in Players:GetPlayers() do
 				resetLoadout(player)
 			end
@@ -365,7 +382,7 @@ function WeaponServer.Start()
 	end
 
 	local function handlePurchase(player: Player, state: WeaponState, weaponId: unknown): (boolean, string, WeaponId)
-		if roundState:GetAttribute("Phase") ~= "Prep" then
+		if roundState:GetAttribute("Phase") ~= "Prep" or not ParticipationManager.IsEligible(player) then
 			return false, "Weapon shop is only open during Prep.", state.equippedWeaponId
 		end
 		if typeof(weaponId) ~= "string" then
@@ -489,8 +506,7 @@ function WeaponServer.Start()
 					weaponId = weapon.id,
 					headshot = headshot,
 				})
-				if victim then
-					CoinsManager.RecordKillPending(shooter, victim)
+				if victim and CoinsManager.RecordKillPending(shooter, victim) then
 					MatchStats.RecordKill(shooter)
 					MatchStats.RecordDeath(victim)
 					TribunalManager.OnPlayerEliminated(shooter, victim)

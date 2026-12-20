@@ -672,7 +672,7 @@ local function refreshFlagMenuList()
 	table.clear(slotTargets)
 	local candidates: { Player } = {}
 	for _, other in Players:GetPlayers() do
-		if other ~= player then
+		if other ~= player and other:GetAttribute("WaitingForRound") ~= true then
 			table.insert(candidates, other)
 		end
 	end
@@ -1796,8 +1796,8 @@ playKillcamRemote.OnClientEvent:Connect(function(clip: SerializedClip)
 	end
 end)
 
-tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
-	if typeof(payload) ~= "table" then
+local function applyTribunalPayload(payload: TribunalPayload)
+	if typeof(payload) ~= "table" or player:GetAttribute("WaitingForRound") == true then
 		return
 	end
 
@@ -1913,13 +1913,34 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 			end
 		end
 	end
+end
+
+tribunalEventRemote.OnClientEvent:Connect(applyTribunalPayload)
+
+task.spawn(function()
+	local getTribunalState = tribunalRemotes:WaitForChild("GetTribunalState") :: RemoteFunction
+	if roundState:GetAttribute("Phase") ~= "Tribunal" then
+		return
+	end
+	local ok, payload = pcall(function()
+		return getTribunalState:InvokeServer()
+	end)
+	if
+		ok
+		and typeof(payload) == "table"
+		and currentTribunalStage == ""
+		and roundState:GetAttribute("Phase") == "Tribunal"
+	then
+		applyTribunalPayload(payload)
+	end
 end)
 
 -- Lifecycle & Attribute Sync
 local function updatePhase()
 	local phase = roundState:GetAttribute("Phase")
-	local inFirefight = (phase == "Firefight")
-	local inTribunal = (phase == "Tribunal")
+	local eligible = player:GetAttribute("WaitingForRound") ~= true
+	local inFirefight = phase == "Firefight" and eligible
+	local inTribunal = phase == "Tribunal" and eligible
 
 	tribunalContext.Enabled = inFirefight
 	flagHint.Visible = inFirefight and not killcamActive
@@ -1983,6 +2004,7 @@ player:GetAttributeChangedSignal("RemainingFlags"):Connect(function()
 end)
 
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
+player:GetAttributeChangedSignal("WaitingForRound"):Connect(updatePhase)
 roundState:GetAttributeChangedSignal("AccusedFlagCount"):Connect(updateTribunalVotesText)
 roundState:GetAttributeChangedSignal("EligibleVoterCount"):Connect(updateTribunalVotesText)
 roundState:GetAttributeChangedSignal("RequiredBanVotes"):Connect(updateTribunalVotesText)
