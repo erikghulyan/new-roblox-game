@@ -4,10 +4,12 @@ local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
 
 type SerializedClip = Config.SerializedClip
 type SerializedFrame = Config.SerializedFrame
@@ -26,6 +28,7 @@ type TribunalPayload = {
 	wasCheating: boolean?,
 	banVotes: number?,
 	legitVotes: number?,
+	banEffectId: string?,
 }
 
 local player = Players.LocalPlayer
@@ -53,6 +56,8 @@ local slotTargets: { [number]: Player } = {}
 local currentTribunalStage: string = ""
 local currentAccusedUserId: number? = nil
 local currentAccusedName = ""
+local banFlashToken = 0
+local fxRng = Random.new()
 
 -- HUD Construction
 local gui = Instance.new("ScreenGui")
@@ -61,6 +66,23 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ScreenInsets = Enum.ScreenInsets.None
 gui.DisplayOrder = 15
+
+local banFlashFrame = Instance.new("Frame")
+banFlashFrame.Name = "BanFlashOverlay"
+banFlashFrame.Size = UDim2.fromScale(1, 1)
+banFlashFrame.BackgroundColor3 = Color3.fromRGB(255, 65, 75)
+banFlashFrame.BackgroundTransparency = 1
+banFlashFrame.BorderSizePixel = 0
+banFlashFrame.ZIndex = 0
+banFlashFrame.Visible = false
+banFlashFrame.Parent = gui
+
+local banFlashStroke = Instance.new("UIStroke")
+banFlashStroke.Color = Color3.fromRGB(255, 110, 115)
+banFlashStroke.Thickness = 18
+banFlashStroke.Transparency = 1
+banFlashStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+banFlashStroke.Parent = banFlashFrame
 
 local function makeCorner(parent: GuiObject, radius: number)
 	local corner = Instance.new("UICorner")
@@ -483,6 +505,227 @@ local function isClipModeValid(mode: "Killcam" | "Tribunal", generation: number)
 	return phase ~= "Intermission" and phase ~= "Prep"
 end
 
+local function createFxPart(
+	name: string,
+	shape: Enum.PartType,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	transparency: number,
+	lifetime: number
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Shape = shape
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = color
+	part.Material = material
+	part.Transparency = transparency
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Parent = Workspace
+	Debris:AddItem(part, lifetime)
+	return part
+end
+
+local function playBanEffect(effectStyle: CosmeticsConfig.BanEffectStyle)
+	local courtroom = Workspace:FindFirstChild("AdminCourtroom")
+	local podium = if courtroom then courtroom:FindFirstChild("DefendantPodium") else nil
+	if not podium or not podium:IsA("BasePart") then
+		return
+	end
+
+	local origin = podium.Position + Vector3.new(0, 4, 0)
+	local effectKind = effectStyle.effectKind
+
+	if effectKind == "flash" then
+		local coreSphere = createFxPart(
+			"BanFlashSphere",
+			Enum.PartType.Ball,
+			Vector3.new(1.5, 1.5, 1.5),
+			CFrame.new(origin),
+			effectStyle.primaryColor,
+			Enum.Material.Neon,
+			0.1,
+			2.5
+		)
+		local innerSphere = createFxPart(
+			"BanFlashInner",
+			Enum.PartType.Ball,
+			Vector3.new(1, 1, 1),
+			CFrame.new(origin),
+			effectStyle.secondaryColor,
+			Enum.Material.Neon,
+			0.05,
+			2.5
+		)
+		TweenService:Create(
+			coreSphere,
+			TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(22, 22, 22), Transparency = 1 }
+		):Play()
+		TweenService:Create(
+			innerSphere,
+			TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(14, 14, 14), Transparency = 1 }
+		):Play()
+
+		banFlashToken += 1
+		local token = banFlashToken
+		banFlashFrame.BackgroundColor3 = effectStyle.primaryColor
+		banFlashFrame.BackgroundTransparency = 0.65
+		banFlashStroke.Color = effectStyle.secondaryColor
+		banFlashStroke.Transparency = 0.2
+		banFlashFrame.Visible = true
+
+		local overlayTween = TweenService:Create(
+			banFlashFrame,
+			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = 1 }
+		)
+		TweenService:Create(
+			banFlashStroke,
+			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Transparency = 1 }
+		):Play()
+		overlayTween.Completed:Connect(function()
+			if banFlashToken == token then
+				banFlashFrame.Visible = false
+				banFlashFrame.BackgroundTransparency = 1
+				banFlashStroke.Transparency = 1
+			end
+		end)
+		overlayTween:Play()
+	elseif effectKind == "confetti" then
+		local palette: { Color3 } = {
+			effectStyle.primaryColor,
+			effectStyle.secondaryColor,
+			Color3.fromRGB(255, 225, 70),
+			Color3.fromRGB(95, 255, 145),
+			Color3.fromRGB(165, 110, 255),
+		}
+		for i = 1, 24 do
+			local angle = (i / 24) * math.pi * 2 + fxRng:NextNumber(-0.2, 0.2)
+			local radialSpeed = fxRng:NextNumber(8, 17)
+			local verticalOffset = fxRng:NextNumber(4, 11)
+			local startCF = CFrame.new(origin)
+				* CFrame.Angles(fxRng:NextNumber(0, 6.28), fxRng:NextNumber(0, 6.28), fxRng:NextNumber(0, 6.28))
+			local endPos = origin
+				+ Vector3.new(
+					math.cos(angle) * radialSpeed,
+					verticalOffset - fxRng:NextNumber(2, 6),
+					math.sin(angle) * radialSpeed
+				)
+			local endCF = CFrame.new(endPos)
+				* CFrame.Angles(fxRng:NextNumber(0, 6.28), fxRng:NextNumber(0, 6.28), fxRng:NextNumber(0, 6.28))
+			local color = palette[((i - 1) % #palette) + 1]
+			local piece = createFxPart(
+				"BanConfetti",
+				Enum.PartType.Block,
+				Vector3.new(0.45, 0.12, 0.7),
+				startCF,
+				color,
+				Enum.Material.Neon,
+				0,
+				2.5
+			)
+			TweenService:Create(
+				piece,
+				TweenInfo.new(fxRng:NextNumber(1.0, 1.5), Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ CFrame = endCF, Transparency = 1 }
+			):Play()
+		end
+	elseif effectKind == "shockwave" then
+		local ring = createFxPart(
+			"BanShockwaveRing",
+			Enum.PartType.Cylinder,
+			Vector3.new(0.45, 3, 3),
+			CFrame.new(origin - Vector3.new(0, 3.2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			effectStyle.primaryColor,
+			Enum.Material.Neon,
+			0.1,
+			2.5
+		)
+		local beam = createFxPart(
+			"BanShockwaveBeam",
+			Enum.PartType.Cylinder,
+			Vector3.new(2, 3.5, 3.5),
+			CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(90)),
+			effectStyle.secondaryColor,
+			Enum.Material.Neon,
+			0.15,
+			2.5
+		)
+		TweenService:Create(
+			ring,
+			TweenInfo.new(0.75, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(0.2, 34, 34), Transparency = 1 }
+		):Play()
+		TweenService:Create(beam, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(36, 1.2, 1.2),
+			CFrame = CFrame.new(origin + Vector3.new(0, 14, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			Transparency = 1,
+		}):Play()
+	elseif effectKind == "implosion" then
+		banFlashToken += 1
+		local token = banFlashToken
+		local voidSphere = createFxPart(
+			"BanVoidImplosion",
+			Enum.PartType.Ball,
+			Vector3.new(12, 12, 12),
+			CFrame.new(origin),
+			effectStyle.secondaryColor,
+			Enum.Material.Neon,
+			0.25,
+			2.5
+		)
+		local shrinkTween = TweenService:Create(
+			voidSphere,
+			TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+			{ Size = Vector3.new(0.6, 0.6, 0.6), Transparency = 0 }
+		)
+		shrinkTween.Completed:Connect(function()
+			if banFlashToken ~= token or roundState:GetAttribute("Phase") ~= "Tribunal" then
+				return
+			end
+			TweenService:Create(
+				voidSphere,
+				TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = Vector3.new(16, 16, 16), Transparency = 1, Color = effectStyle.primaryColor }
+			):Play()
+			for i = 1, 16 do
+				local theta = (i / 16) * math.pi * 2
+				local phi = fxRng:NextNumber(-0.45, 0.65)
+				local dir =
+					Vector3.new(math.cos(theta) * math.cos(phi), math.sin(phi), math.sin(theta) * math.cos(phi)).Unit
+				local shardCF = CFrame.lookAt(origin, origin + dir)
+				local shard = createFxPart(
+					"BanVoidShard",
+					Enum.PartType.Block,
+					Vector3.new(0.35, 0.35, 1.8),
+					shardCF,
+					effectStyle.primaryColor,
+					Enum.Material.Neon,
+					0,
+					2.5
+				)
+				local destPos = origin + dir * fxRng:NextNumber(11, 18)
+				TweenService:Create(shard, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					CFrame = CFrame.lookAt(destPos, destPos + dir),
+					Size = Vector3.new(0.15, 0.15, 3.2),
+					Transparency = 1,
+				}):Play()
+			end
+		end)
+		shrinkTween:Play()
+	end
+end
+
 local function playClip(clip: SerializedClip, mode: "Killcam" | "Tribunal", generation: number)
 	local frames = clip.frames
 	if #frames == 0 then
@@ -764,6 +1007,17 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 		tribunalTitleLabel.Text = string.format("VERDICT: %s (%s — %s)", outcome, currentAccusedName, truthText)
 		tribunalSubLabel.Text = string.format("Final Votes — BAN: %d  |  LEGIT: %d", banVotes, legitVotes)
 		tribunalBanner.Visible = true
+
+		if payload.votedBan == true then
+			local effectId = if typeof(payload.banEffectId) == "string"
+				then payload.banEffectId
+				else CosmeticsConfig.DefaultIds.banEffect
+			local effectStyle = CosmeticsConfig.BanEffectsById[effectId]
+				or CosmeticsConfig.BanEffectsById[CosmeticsConfig.DefaultIds.banEffect]
+			if effectStyle then
+				playBanEffect(effectStyle)
+			end
+		end
 	end
 end)
 
@@ -789,6 +1043,10 @@ local function updatePhase()
 	end
 
 	if not inTribunal then
+		banFlashToken += 1
+		banFlashFrame.Visible = false
+		banFlashFrame.BackgroundTransparency = 1
+		banFlashStroke.Transparency = 1
 		currentTribunalStage = ""
 		currentAccusedUserId = nil
 		currentAccusedName = ""

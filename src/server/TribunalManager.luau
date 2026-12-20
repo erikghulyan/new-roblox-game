@@ -1,15 +1,21 @@
 --!strict
 
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local ArenaManager = require(script.Parent.ArenaManager)
 local CheatManager = require(script.Parent.CheatManager)
+local CosmeticManager = require(script.Parent.CosmeticManager)
 local PointsManager = require(script.Parent.PointsManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 
+type BanEffectStyle = CosmeticsConfig.BanEffectStyle
+type BanHammerStyle = CosmeticsConfig.BanHammerStyle
 type PadVote = Config.PadVote
 type SerializedClip = Config.SerializedClip
 type TribunalOutcome = Config.TribunalOutcome
@@ -41,6 +47,7 @@ export type TribunalEventPayload = {
 	wasCheating: boolean?,
 	banVotes: number?,
 	legitVotes: number?,
+	banEffectId: string?,
 }
 
 local DEFAULT_WALK_SPEED = 16
@@ -66,6 +73,9 @@ local flagCounts: { [number]: number } = {}
 local lastFlaggedAt: { [number]: number } = {}
 local lastKillerByVictim: { [Player]: number } = {}
 local currentAccusedUserId: number? = nil
+local verdictEffectToken = 0
+local activeBanHammer: Model? = nil
+local activeBanBillboard: BillboardGui? = nil
 
 local function isStudioSolo(): boolean
 	return RunService:IsStudio() and #Players:GetPlayers() == 1
@@ -305,23 +315,6 @@ local function ensureCourtroom(): CourtroomRefs
 	}
 end
 
-local function getArenaSpawnCFrame(index: number): CFrame
-	local courtroom = Workspace:FindFirstChild("AdminCourtroom")
-	local spawnLocation: SpawnLocation? = nil
-	for _, descendant in Workspace:GetDescendants() do
-		if descendant:IsA("SpawnLocation") and (not courtroom or not descendant:IsDescendantOf(courtroom)) then
-			spawnLocation = descendant
-			break
-		end
-	end
-
-	local offsetX = ((index - 1) % 5 - 2) * 3.5
-	if spawnLocation then
-		return spawnLocation.CFrame * CFrame.new(offsetX, spawnLocation.Size.Y * 0.5 + 3, 0)
-	end
-	return CFrame.new(offsetX, 5, 0)
-end
-
 local function teleportCharacter(character: Model, targetCFrame: CFrame)
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
@@ -329,6 +322,147 @@ local function teleportCharacter(character: Model, targetCFrame: CFrame)
 		root.AssemblyAngularVelocity = Vector3.zero
 	end
 	character:PivotTo(targetCFrame)
+end
+
+local function clearVerdictEffects()
+	verdictEffectToken += 1
+	if activeBanHammer then
+		activeBanHammer:Destroy()
+		activeBanHammer = nil
+	end
+	if activeBanBillboard then
+		activeBanBillboard:Destroy()
+		activeBanBillboard = nil
+	end
+end
+
+local function pickCosmeticExecutioner(lastVotes: { [Player]: PadVote }, accusedPlayer: Player): Player?
+	local nonAccusedVoter: Player? = nil
+	local soloAccusedVoter: Player? = nil
+
+	for _, connectedPlayer in Players:GetPlayers() do
+		if connectedPlayer.Parent ~= Players then
+			continue
+		end
+		if lastVotes[connectedPlayer] == "BAN" then
+			if connectedPlayer ~= accusedPlayer then
+				nonAccusedVoter = connectedPlayer
+				break
+			else
+				soloAccusedVoter = connectedPlayer
+			end
+		end
+	end
+
+	if nonAccusedVoter then
+		return nonAccusedVoter
+	end
+	if soloAccusedVoter then
+		return soloAccusedVoter
+	end
+	if accusedPlayer.Parent == Players then
+		return accusedPlayer
+	end
+	return nil
+end
+
+local function spawnBanVerdictVisuals(podium: BasePart, hammerStyle: BanHammerStyle, effectStyle: BanEffectStyle)
+	clearVerdictEffects()
+	local token = verdictEffectToken
+	local scale = math.max(0.5, hammerStyle.scale)
+
+	local hammerModel = Instance.new("Model")
+	hammerModel.Name = "TribunalBanHammer"
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(4.4, 2.4, 2.4) * scale
+	head.Color = hammerStyle.headColor
+	head.Material = hammerStyle.headMaterial
+	head.Anchored = true
+	head.CanCollide = false
+	head.CanTouch = false
+	head.CanQuery = false
+	head.TopSurface = Enum.SurfaceType.Smooth
+	head.BottomSurface = Enum.SurfaceType.Smooth
+	head.CFrame = CFrame.new(0, 0, 0)
+	head.Parent = hammerModel
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.7, 6.4, 0.7) * scale
+	handle.Color = hammerStyle.handleColor
+	handle.Material = hammerStyle.handleMaterial
+	handle.Anchored = true
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+	handle.TopSurface = Enum.SurfaceType.Smooth
+	handle.BottomSurface = Enum.SurfaceType.Smooth
+	handle.CFrame = CFrame.new(0, 4.4 * scale, 0)
+	handle.Parent = hammerModel
+
+	local accentBand = Instance.new("Part")
+	accentBand.Name = "AccentBand"
+	accentBand.Size = Vector3.new(1.1, 2.55, 2.55) * scale
+	accentBand.Color = hammerStyle.trimColor
+	accentBand.Material = hammerStyle.trimMaterial
+	accentBand.Anchored = true
+	accentBand.CanCollide = false
+	accentBand.CanTouch = false
+	accentBand.CanQuery = false
+	accentBand.TopSurface = Enum.SurfaceType.Smooth
+	accentBand.BottomSurface = Enum.SurfaceType.Smooth
+	accentBand.CFrame = CFrame.new(0, 0, 0)
+	accentBand.Parent = hammerModel
+
+	hammerModel.PrimaryPart = head
+
+	local podiumTop = podium.Position + Vector3.new(0, podium.Size.Y * 0.5, 0)
+	local startCF = CFrame.new(podiumTop + Vector3.new(0, 12, -2)) * CFrame.Angles(math.rad(-55), 0, 0)
+	local endCF = CFrame.new(podiumTop + Vector3.new(0, 1.2 * scale + 0.15, 0))
+
+	hammerModel:PivotTo(startCF)
+	hammerModel.Parent = Workspace
+	activeBanHammer = hammerModel
+	Debris:AddItem(hammerModel, Config.TribunalVerdictDuration + 0.5)
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "TribunalBanBillboard"
+	billboard.Adornee = podium
+	billboard.Size = UDim2.fromOffset(260, 72)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, 9.5, 0)
+	billboard.AlwaysOnTop = true
+
+	local bannerLabel = Instance.new("TextLabel")
+	bannerLabel.Name = "BannedText"
+	bannerLabel.Size = UDim2.fromScale(1, 1)
+	bannerLabel.BackgroundTransparency = 1
+	bannerLabel.Font = Enum.Font.GothamBold
+	bannerLabel.Text = "BANNED!"
+	bannerLabel.TextColor3 = effectStyle.primaryColor
+	bannerLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+	bannerLabel.TextStrokeTransparency = 0.15
+	bannerLabel.TextScaled = true
+	bannerLabel.Parent = billboard
+
+	billboard.Parent = podium
+	activeBanBillboard = billboard
+	Debris:AddItem(billboard, Config.TribunalVerdictDuration + 0.5)
+
+	task.spawn(function()
+		local slamDuration = 0.35
+		local startedAt = time()
+		while verdictEffectToken == token and activeBanHammer == hammerModel and hammerModel.Parent ~= nil do
+			local alpha = math.clamp((time() - startedAt) / slamDuration, 0, 1)
+			local eased = alpha * alpha * alpha
+			hammerModel:PivotTo(startCF:Lerp(endCF, eased))
+			if alpha >= 1 then
+				break
+			end
+			task.wait()
+		end
+	end)
 end
 
 local function clearPodiumHighlight(player: Player)
@@ -407,26 +541,6 @@ local function onCharacterAdded(player: Player, character: Model)
 		return
 	end
 
-	local roundState = roundStateRef
-	if roundState and roundState:GetAttribute("Phase") == "Tribunal" then
-		local courtroom = ensureCourtroom()
-		local root = character:WaitForChild("HumanoidRootPart", 5)
-		if
-			root
-			and player.Character == character
-			and player.Parent == Players
-			and roundState:GetAttribute("Phase") == "Tribunal"
-		then
-			if player.UserId == currentAccusedUserId then
-				placeDefendantOnPodium(player, character, courtroom)
-			else
-				local spawnCFrame =
-					CFrame.lookAt(courtroom.voterSpawnCenter, courtroom.voterSpawnCenter + Vector3.new(0, 0, -1))
-				teleportCharacter(character, spawnCFrame)
-			end
-		end
-	end
-
 	diedConnections[player] = humanoid.Died:Connect(function()
 		local token = (respawnTokens[player] or 0) + 1
 		respawnTokens[player] = token
@@ -453,6 +567,25 @@ local function onCharacterAdded(player: Player, character: Model)
 			end
 		end)
 	end)
+
+	local root = character:WaitForChild("HumanoidRootPart", 5)
+	if not root or not root:IsA("BasePart") or player.Character ~= character or player.Parent ~= Players then
+		return
+	end
+
+	local roundState = roundStateRef
+	if roundState and roundState:GetAttribute("Phase") == "Tribunal" then
+		local courtroom = ensureCourtroom()
+		if player.UserId == currentAccusedUserId then
+			placeDefendantOnPodium(player, character, courtroom)
+		else
+			local spawnCFrame =
+				CFrame.lookAt(courtroom.voterSpawnCenter, courtroom.voterSpawnCenter + Vector3.new(0, 0, -1))
+			teleportCharacter(character, spawnCFrame)
+		end
+	else
+		teleportCharacter(character, ArenaManager.GetBestSpawnCFrame(player))
+	end
 end
 
 local function setupPlayer(player: Player)
@@ -557,6 +690,8 @@ function TribunalManager.ShouldRunTribunal(): boolean
 end
 
 function TribunalManager.RunTribunal(roundState: Folder)
+	clearVerdictEffects()
+
 	local accusedPlayer: Player? = nil
 	local bestCount = 0
 	local bestFlagTime = -math.huge
@@ -798,6 +933,15 @@ function TribunalManager.RunTribunal(roundState: Folder)
 		end
 	end
 
+	local banEffectId: string? = nil
+	if votedBan then
+		local executioner = pickCosmeticExecutioner(lastVotes, accusedPlayer)
+		local hammerStyle = CosmeticManager.GetBanHammerStyle(executioner)
+		local effectStyle = CosmeticManager.GetBanEffectStyle(executioner)
+		banEffectId = effectStyle.id
+		spawnBanVerdictVisuals(courtroom.podium, hammerStyle, effectStyle)
+	end
+
 	roundState:SetAttribute("TribunalStage", "Verdict")
 	courtroom.backdropText.Text = string.format(
 		"VERDICT: %s\n%s (%s)\nBAN: %d  |  LEGIT: %d",
@@ -819,6 +963,7 @@ function TribunalManager.RunTribunal(roundState: Folder)
 			wasCheating = wasCheating,
 			banVotes = banVotes,
 			legitVotes = legitVotes,
+			banEffectId = banEffectId,
 		}
 		tribunalEventRemote:FireAllClients(verdictPayload)
 	end
@@ -908,6 +1053,7 @@ function TribunalManager.Start()
 		end
 
 		if phase == "Intermission" then
+			clearVerdictEffects()
 			currentAccusedUserId = nil
 			clearRoundTracking()
 			roundState:SetAttribute("TribunalStage", "")
@@ -915,7 +1061,7 @@ function TribunalManager.Start()
 			roundState:SetAttribute("LegitVotes", 0)
 
 			local players = Players:GetPlayers()
-			for index, player in players do
+			for _, player in players do
 				clearPodiumHighlight(player)
 				lockedDefendantStats[player] = nil
 
@@ -928,7 +1074,7 @@ function TribunalManager.Start()
 					humanoid.JumpPower = DEFAULT_JUMP_POWER
 					humanoid.JumpHeight = DEFAULT_JUMP_HEIGHT
 					humanoid.Health = humanoid.MaxHealth
-					teleportCharacter(character, getArenaSpawnCFrame(index))
+					teleportCharacter(character, ArenaManager.GetBestSpawnCFrame(player))
 				end
 			end
 		elseif phase == "Prep" then
