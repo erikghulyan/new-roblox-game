@@ -22,6 +22,7 @@ export type StatKey = "kills" | "deaths" | "correctBans" | "undetectedStreaks" |
 
 export type PlayerProfile = {
 	lobbyCoins: number,
+	tutorialCompleted: boolean,
 	unlockedCosmetics: { [string]: { [string]: boolean } },
 	equippedCosmetics: { [string]: string },
 	stats: LifetimeStats,
@@ -101,6 +102,7 @@ end
 local function createDefaultProfile(): PlayerProfile
 	return {
 		lobbyCoins = Config.StartingLobbyCoins,
+		tutorialCompleted = false,
 		unlockedCosmetics = defaultOwnedCosmetics(),
 		equippedCosmetics = defaultEquippedCosmetics(),
 		stats = defaultStats(),
@@ -114,6 +116,7 @@ local function cloneProfile(profile: PlayerProfile): PlayerProfile
 	end
 	return {
 		lobbyCoins = profile.lobbyCoins,
+		tutorialCompleted = profile.tutorialCompleted,
 		unlockedCosmetics = ownedCopy,
 		equippedCosmetics = table.clone(profile.equippedCosmetics),
 		stats = table.clone(profile.stats),
@@ -133,6 +136,7 @@ local function sanitizeProfile(raw: unknown): PlayerProfile
 	else
 		profile.lobbyCoins = Config.StartingLobbyCoins
 	end
+	profile.tutorialCompleted = tbl.tutorialCompleted == true
 
 	if typeof(tbl.unlockedCosmetics) == "table" then
 		local rawOwned = tbl.unlockedCosmetics :: { [unknown]: unknown }
@@ -183,6 +187,7 @@ end
 local function syncLobbyCoinsAttribute(player: Player, profile: PlayerProfile)
 	if player.Parent == Players then
 		player:SetAttribute("LobbyCoins", profile.lobbyCoins)
+		player:SetAttribute("TutorialCompleted", profile.tutorialCompleted == true)
 	end
 end
 
@@ -228,6 +233,19 @@ end
 
 function DataManager.GetProfile(player: Player): PlayerProfile
 	return loadProfile(player)
+end
+
+function DataManager.SetTutorialCompleted(player: Player, completed: boolean)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or player.Parent ~= Players then
+		return
+	end
+	local profile = loadProfile(player)
+	local flag = completed == true
+	if profile.tutorialCompleted ~= flag then
+		profile.tutorialCompleted = flag
+		dirty[player.UserId] = true
+		syncLobbyCoinsAttribute(player, profile)
+	end
 end
 
 function DataManager.GetLobbyCoins(player: Player): number

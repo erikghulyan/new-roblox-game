@@ -705,7 +705,10 @@ local wasApplyingFov = false
 
 local function onRenderStep(dt: number)
 	local weapon = getCurrentWeapon()
-	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
+	local phase = roundState:GetAttribute("Phase")
+	local inFirefight = phase == "Firefight"
+	local inPractice = player:GetAttribute("InPractice") == true and (phase == "Intermission" or phase == "Prep")
+	local combatActive = inFirefight or inPractice
 	local killcamActive = player:GetAttribute("KillcamActive") == true
 	local flagMenuOpen = player:GetAttribute("FlagMenuOpen") == true
 	local anyMenuOpen = player:GetAttribute("AnyMenuOpen") == true
@@ -716,7 +719,7 @@ local function onRenderStep(dt: number)
 
 	if
 		combat
-		and inFirefight
+		and combatActive
 		and not killcamActive
 		and alive
 		and camera
@@ -763,7 +766,7 @@ local function onRenderStep(dt: number)
 	end
 
 	-- First-person viewmodel & zero-drift FOV punch
-	local vmVisible = inFirefight
+	local vmVisible = combatActive
 		and not killcamActive
 		and not flagMenuOpen
 		and not anyMenuOpen
@@ -773,7 +776,7 @@ local function onRenderStep(dt: number)
 	ViewmodelController.Update(dt, camera, vmVisible, weapon.id, horizontalSpeed, isReloading, reducedMotion)
 
 	local baseFov = getBaseCameraFov()
-	if inFirefight and not killcamActive and camera and camera.CameraType == Enum.CameraType.Custom then
+	if combatActive and not killcamActive and camera and camera.CameraType == Enum.CameraType.Custom then
 		camera.FieldOfView = if reducedMotion then baseFov else baseFov + ViewmodelController.GetFovPunch()
 		wasApplyingFov = true
 	elseif wasApplyingFov then
@@ -784,7 +787,7 @@ local function onRenderStep(dt: number)
 	end
 
 	-- Reload progress bar animation
-	if isReloading and inFirefight then
+	if isReloading and combatActive then
 		if not wasReloading then
 			wasReloading = true
 			reloadStartedAt = time()
@@ -814,20 +817,23 @@ end
 RunService:BindToRenderStep("WeaponRecoilAndCrosshair", Enum.RenderPriority.Camera.Value + 1, onRenderStep)
 
 local function updateState()
-	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
+	local phase = roundState:GetAttribute("Phase")
+	local inFirefight = phase == "Firefight"
+	local inPractice = player:GetAttribute("InPractice") == true and (phase == "Intermission" or phase == "Prep")
+	local combatActive = inFirefight or inPractice
 	local killcamActive = player:GetAttribute("KillcamActive") == true
 	local flagMenuOpen = player:GetAttribute("FlagMenuOpen") == true
 	local anyMenuOpen = player:GetAttribute("AnyMenuOpen") == true
 	local tribunalReplayActive = player:GetAttribute("TribunalReplayActive") == true
 
-	combat = inFirefight and not killcamActive and not flagMenuOpen and not anyMenuOpen
+	combat = combatActive and not killcamActive and not flagMenuOpen and not anyMenuOpen
 	context.Enabled = combat
-	gui.Enabled = inFirefight and not killcamActive
+	gui.Enabled = combatActive and not killcamActive
 	killFeedGui.Enabled = inFirefight
 	updateSpawnShield()
 	updateTouchControlsVisibility()
 
-	if not combat or not inFirefight or killcamActive then
+	if not combat or not combatActive or killcamActive then
 		nextShot = 0
 		clearTouchFire()
 		resetRecoil()
@@ -835,6 +841,9 @@ local function updateState()
 
 	if not inFirefight then
 		clearKillFeed()
+	end
+
+	if not combatActive then
 		ViewmodelController.Destroy()
 	end
 
@@ -845,7 +854,7 @@ local function updateState()
 	end
 
 	local camera = Workspace.CurrentCamera
-	if inFirefight then
+	if combatActive then
 		if not killcamActive then
 			player.CameraMinZoomDistance = originalMinZoom
 			player.CameraMaxZoomDistance = originalMaxZoom
@@ -900,6 +909,7 @@ player:GetAttributeChangedSignal("KillcamActive"):Connect(updateState)
 player:GetAttributeChangedSignal("FlagMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("AnyMenuOpen"):Connect(updateState)
 player:GetAttributeChangedSignal("TribunalReplayActive"):Connect(updateState)
+player:GetAttributeChangedSignal("InPractice"):Connect(updateState)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updateState)
 InputDevice.OnDeviceChanged(function()
 	updateAmmo()

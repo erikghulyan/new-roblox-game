@@ -13,6 +13,7 @@ local CheatManager = require(script.Parent.CheatManager)
 local CoinsManager = require(script.Parent.CoinsManager)
 local CosmeticManager = require(script.Parent.CosmeticManager)
 local MatchStats = require(script.Parent.MatchStats)
+local PracticeManager = require(script.Parent.PracticeManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 
 type BanEffectStyle = CosmeticsConfig.BanEffectStyle
@@ -644,6 +645,8 @@ local function onCharacterAdded(player: Player, character: Model)
 				CFrame.lookAt(courtroom.voterSpawnCenter, courtroom.voterSpawnCenter + Vector3.new(0, 0, -1))
 			teleportCharacter(character, spawnCFrame)
 		end
+	elseif PracticeManager.IsInPractice(player) and (phase == "Intermission" or phase == "Prep") then
+		teleportCharacter(character, PracticeManager.GetSpawnCFrame())
 	else
 		teleportCharacter(character, ArenaManager.GetBestSpawnCFrame(player))
 		if phase == "Firefight" then
@@ -731,7 +734,12 @@ function TribunalManager.FlagSuspect(flagger: Player, targetUserId: number): (bo
 		return false, "Invalid suspect.", remaining
 	end
 	local roundState = roundStateRef
-	if not roundState or roundState:GetAttribute("Phase") ~= "Firefight" then
+	local phase = if roundState then roundState:GetAttribute("Phase") else nil
+	if PracticeManager.IsInPractice(flagger) then
+		local effectiveRemaining = if phase == "Firefight" and roundParticipants[flagger.UserId] then remaining else 0
+		return false, "Unavailable while in Practice Range.", effectiveRemaining
+	end
+	if not roundState or phase ~= "Firefight" then
 		return false, "Flagging is only open during Firefight.", 0
 	end
 	if not roundParticipants[flagger.UserId] then
@@ -748,6 +756,10 @@ function TribunalManager.FlagSuspect(flagger: Player, targetUserId: number): (bo
 	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
 	if not targetPlayer or targetPlayer.Parent ~= Players then
 		return false, "Suspect is no longer connected.", remaining
+	end
+
+	if PracticeManager.IsInPractice(targetPlayer) then
+		return false, "Unavailable while in Practice Range.", remaining
 	end
 
 	local suspectFlags = flagsBySuspect[targetUserId]

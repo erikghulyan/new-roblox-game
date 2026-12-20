@@ -124,7 +124,7 @@ local panel = Instance.new("Frame")
 panel.Name = "SettingsPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.52)
-panel.Size = UDim2.new(0.9, 0, 0, 390)
+panel.Size = UDim2.new(0.9, 0, 0, 436)
 panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.04
 panel.BorderSizePixel = 0
@@ -134,7 +134,7 @@ UITheme.ApplyCorner(panel, Radii.Md)
 UITheme.ApplyStroke(panel, Colors.Border, 1, 0)
 
 local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(440, 390)
+sizeConstraint.MaxSize = Vector2.new(440, 436)
 sizeConstraint.Parent = panel
 
 UITheme.CreateLabel({
@@ -214,7 +214,7 @@ local statusLabel = UITheme.CreateLabel({
 	font = Fonts.Body,
 	textSize = 12,
 	color = Colors.TextMuted,
-	position = UDim2.fromOffset(14, 340),
+	position = UDim2.fromOffset(14, 386),
 	size = UDim2.new(1, -184, 0, 28),
 })
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -519,11 +519,62 @@ reducedMotionButton.Activated:Connect(function()
 	AudioHelper.Play("buy")
 end)
 
+local utilityBar = Instance.new("Frame")
+utilityBar.Name = "UtilityBar"
+utilityBar.Position = UDim2.fromOffset(12, 336)
+utilityBar.Size = UDim2.new(1, -24, 0, 34)
+utilityBar.BackgroundTransparency = 1
+utilityBar.Parent = panel
+
+local replayTutorialButton = Instance.new("TextButton")
+replayTutorialButton.Name = "ReplayTutorial"
+replayTutorialButton.Text = "REPLAY TUTORIAL"
+replayTutorialButton.Position = UDim2.fromOffset(0, 0)
+replayTutorialButton.Size = UDim2.new(0.5, -4, 1, 0)
+replayTutorialButton.BackgroundColor3 = Colors.ButtonDefault
+replayTutorialButton.BorderSizePixel = 0
+replayTutorialButton.Font = Fonts.Heading
+replayTutorialButton.TextSize = 12
+replayTutorialButton.TextColor3 = Colors.AccentBlue
+replayTutorialButton.Modal = true
+replayTutorialButton.Parent = utilityBar
+UITheme.ApplyCorner(replayTutorialButton, Radii.Sm)
+UITheme.ApplyStroke(replayTutorialButton, Colors.AccentBlue, 1, 0.25)
+
+local practiceButton = Instance.new("TextButton")
+practiceButton.Name = "TogglePractice"
+practiceButton.Text = "ENTER PRACTICE"
+practiceButton.AnchorPoint = Vector2.new(1, 0)
+practiceButton.Position = UDim2.fromScale(1, 0)
+practiceButton.Size = UDim2.new(0.5, -4, 1, 0)
+practiceButton.BackgroundColor3 = Colors.ButtonDefault
+practiceButton.BorderSizePixel = 0
+practiceButton.Font = Fonts.Heading
+practiceButton.TextSize = 12
+practiceButton.TextColor3 = Colors.AccentGreen
+practiceButton.Modal = true
+practiceButton.Parent = utilityBar
+UITheme.ApplyCorner(practiceButton, Radii.Sm)
+local practiceButtonStroke = UITheme.ApplyStroke(practiceButton, Colors.AccentGreen, 1, 0.25)
+
+local function refreshPracticeButton()
+	local inPractice = player:GetAttribute("InPractice") == true
+	if inPractice then
+		practiceButton.Text = "EXIT PRACTICE"
+		practiceButton.TextColor3 = Colors.AccentRed
+		practiceButtonStroke.Color = Colors.AccentRed
+	else
+		practiceButton.Text = "ENTER PRACTICE"
+		practiceButton.TextColor3 = Colors.AccentGreen
+		practiceButtonStroke.Color = Colors.AccentGreen
+	end
+end
+
 local resetButton = Instance.new("TextButton")
 resetButton.Name = "ResetDefaults"
 resetButton.Text = "RESET DEFAULTS"
 resetButton.AnchorPoint = Vector2.new(1, 0)
-resetButton.Position = UDim2.new(1, -12, 0, 337)
+resetButton.Position = UDim2.new(1, -12, 0, 383)
 resetButton.Size = UDim2.fromOffset(152, 34)
 resetButton.BackgroundColor3 = Colors.ButtonDefault
 resetButton.BorderSizePixel = 0
@@ -534,6 +585,51 @@ resetButton.Modal = true
 resetButton.Parent = panel
 UITheme.ApplyCorner(resetButton, Radii.Sm)
 UITheme.ApplyStroke(resetButton, Colors.AccentGold, 1, 0.25)
+
+local setPracticeRemote: RemoteFunction? = nil
+task.spawn(function()
+	local folder = ReplicatedStorage:WaitForChild("OnboardingRemotes", 15)
+	if folder then
+		local remote = folder:WaitForChild("SetPracticeMode", 10)
+		if remote and remote:IsA("RemoteFunction") then
+			setPracticeRemote = remote
+		end
+	end
+end)
+
+replayTutorialButton.Activated:Connect(function()
+	panel.Visible = false
+	local currentReq = tonumber(player:GetAttribute("OpenTutorialRequest")) or 0
+	player:SetAttribute("OpenTutorialRequest", currentReq + 1)
+end)
+
+local practiceBusy = false
+practiceButton.Activated:Connect(function()
+	if practiceBusy then
+		return
+	end
+	local inPractice = player:GetAttribute("InPractice") == true
+	panel.Visible = false
+	local remote = setPracticeRemote
+	if not remote then
+		local folder = ReplicatedStorage:FindFirstChild("OnboardingRemotes")
+		local found = if folder then folder:FindFirstChild("SetPracticeMode") else nil
+		if found and found:IsA("RemoteFunction") then
+			remote = found
+			setPracticeRemote = found
+		end
+	end
+	if not remote then
+		return
+	end
+	practiceBusy = true
+	pcall(function()
+		remote:InvokeServer(not inPractice)
+	end)
+	practiceBusy = false
+end)
+
+player:GetAttributeChangedSignal("InPractice"):Connect(refreshPracticeButton)
 
 resetButton.Activated:Connect(function()
 	applySensitivity(DEFAULT_SENSITIVITY)
@@ -753,6 +849,7 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 	end
 	if panel.Visible then
 		closeOtherPanels()
+		refreshPracticeButton()
 		if InputDevice.GetDevice() == "Gamepad" then
 			GuiService.SelectedObject = closeButton
 		end
@@ -783,5 +880,6 @@ roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 
 refreshSteppers()
 refreshReducedMotionToggle()
+refreshPracticeButton()
 updatePhase()
 gui.Parent = playerGui

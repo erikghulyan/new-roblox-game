@@ -99,13 +99,13 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 17: First-match onboarding and practice flow
 
-**Status:** Queued. Depends on Milestone 16.
+**Status:** Implemented and verified (solo Studio playtest, static checks). Depends on Milestone 16.
 
-- [ ] Add a compact, skippable first-match tutorial that teaches aiming/shooting/reload, pending vs confirmed Coins, buying a gun or script, flagging and voting, and the exact difference between guilty forfeiture and innocent false-conviction bonus.
-- [ ] Provide a protected practice flow using the existing TrainingTarget concept in an isolated practice area or separate practice session. Practice targets respawn, clearly display successful hits and optionally demonstrate normal vs redirected shots.
-- [ ] Restrict practice to practice-specific server rules: no PvP damage, competitive stats, coins, streaks or flags. Leave practice automatically when joining a competitive match; skip/cancel returns controls immediately.
-- [ ] Make the tutorial repeatable through Settings or a lobby help button, while saving a simple completion marker for new sessions. Existing players can skip.
-- [ ] Verify a fresh profile can enter a real match after completing or skipping, learn the pending coin settlement from actual UI, use practice without economy effects, and re-open help with every supported input type.
+- [x] Add a compact, skippable first-match tutorial that teaches aiming/shooting/reload, pending vs confirmed Coins, buying a gun or script, flagging and voting, and the exact difference between guilty forfeiture and innocent false-conviction bonus.
+- [x] Provide a protected practice flow using the existing TrainingTarget concept in an isolated practice area or separate practice session. Practice targets respawn, clearly display successful hits and optionally demonstrate normal vs redirected shots.
+- [x] Restrict practice to practice-specific server rules: no PvP damage, competitive stats, coins, streaks or flags. Leave practice automatically when joining a competitive match; skip/cancel returns controls immediately.
+- [x] Make the tutorial repeatable through Settings or a lobby help button, while saving a simple completion marker for new sessions. Existing players can skip.
+- [x] Verify a fresh profile can enter a real match after completing or skipping, learn the pending coin settlement from actual UI, use practice without economy effects, and re-open help with every supported input type. (Solo Studio verified auto-open tutorial, saved completion marker, isolated PracticeRange damage with 0 coin/kill effects, redirect demo toggle, and clean exit.)
 
 ## Milestone 18: Existing script counterplay and meaningful loadout limits
 

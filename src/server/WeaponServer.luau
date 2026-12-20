@@ -10,6 +10,7 @@ local ArenaManager = require(script.Parent.ArenaManager)
 local CheatManager = require(script.Parent.CheatManager)
 local CoinsManager = require(script.Parent.CoinsManager)
 local MatchStats = require(script.Parent.MatchStats)
+local PracticeManager = require(script.Parent.PracticeManager)
 local ReplayRecorder = require(script.Parent.ReplayRecorder)
 local TrainingTarget = require(script.Parent.TrainingTarget)
 local TribunalManager = require(script.Parent.TribunalManager)
@@ -238,7 +239,13 @@ function WeaponServer.Start()
 	local equippedChanged = remoteEvent("EquippedWeaponChanged")
 
 	local function inCombat(player: Player): (Model?, BasePart?)
-		if player.Parent ~= Players or roundState:GetAttribute("Phase") ~= "Firefight" then
+		if player.Parent ~= Players then
+			return nil, nil
+		end
+		local phase = roundState:GetAttribute("Phase")
+		local canFight = phase == "Firefight"
+			or (PracticeManager.IsInPractice(player) and (phase == "Intermission" or phase == "Prep"))
+		if not canFight then
 			return nil, nil
 		end
 		local character = player.Character
@@ -534,15 +541,23 @@ function WeaponServer.Start()
 			+ (if isAirborne then weapon.airSpreadDeg else 0)
 		local spreadDirection = applySpreadCone(direction, spreadDeg)
 
+		local inPractice = PracticeManager.IsInPractice(player)
+
 		state.lastShot = now
 		state.ammo -= 1
 		publish(player, state)
-		ArenaManager.ClearSpawnProtection(player)
+		if not inPractice then
+			ArenaManager.ClearSpawnProtection(player)
+		end
 
-		local targets = combatTargets(player)
+		local targets = if inPractice then PracticeManager.GetPracticeTargets() else combatTargets(player)
 		local params = rayParams(character)
 		local result: RaycastResult? = nil
-		if CheatManager.HasCheat(player, "silentAim") then
+		if inPractice then
+			if PracticeManager.IsRedirectDemoEnabled(player) then
+				result = redirectedHit(origin, direction, targets, params, weapon.range, 12)
+			end
+		elseif CheatManager.HasCheat(player, "silentAim") then
 			local fov = CheatsConfig.SilentAimFovByIntensity[CheatManager.GetIntensity(player, "silentAim")]
 				or Config.SilentAimFovDegrees
 			result = redirectedHit(origin, direction, targets, params, weapon.range, fov)
@@ -565,7 +580,11 @@ function WeaponServer.Start()
 			end
 		end
 
-		if (not hitTarget or not hitHeadshot) and CheatManager.HasCheat(player, "hitboxExpander") then
+		if
+			not inPractice
+			and (not hitTarget or not hitHeadshot)
+			and CheatManager.HasCheat(player, "hitboxExpander")
+		then
 			local expandSpec = CheatsConfig.HitboxExpandByIntensity[CheatManager.GetIntensity(player, "hitboxExpander")]
 			if expandSpec then
 				local expandedTarget, expandedHeadshot, expandedPos = expandedHitboxCheck(
@@ -593,10 +612,25 @@ function WeaponServer.Start()
 		local didHitTarget = hitTarget ~= nil and hitPos ~= nil
 		local didHeadshot = didHitTarget and hitHeadshot
 		effect:FireAllClients(muzzle, impact, weapon.id)
-		ReplayRecorder.RecordShot(player, direction, muzzle, impact, didHitTarget, didHeadshot)
+		if not inPractice then
+			ReplayRecorder.RecordShot(player, direction, muzzle, impact, didHitTarget, didHeadshot)
+		end
 
 		if hitTarget and hitPos then
-			applyTargetHit(player, weapon, hitTarget, hitHeadshot, hitPos)
+			if inPractice then
+				local humanoid = livingHumanoid(hitTarget)
+				if humanoid then
+					local damage = if hitHeadshot then weapon.headDamage else weapon.bodyDamage
+					local before = humanoid.Health
+					humanoid:TakeDamage(damage)
+					if humanoid.Health < before then
+						local eliminated = humanoid.Health <= 0
+						hitmarker:FireClient(player, hitHeadshot, eliminated, damage, hitPos, false)
+					end
+				end
+			else
+				applyTargetHit(player, weapon, hitTarget, hitHeadshot, hitPos)
+			end
 		end
 	end)
 
