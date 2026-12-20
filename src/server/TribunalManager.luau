@@ -49,6 +49,10 @@ export type TribunalEventPayload = {
 	banVotes: number?,
 	legitVotes: number?,
 	banEffectId: string?,
+	flagCount: number?,
+	eligibleVoterCount: number?,
+	requiredBanVotes: number?,
+	defendantLeft: boolean?,
 }
 
 local DEFAULT_WALK_SPEED = 16
@@ -71,7 +75,10 @@ local podiumHighlights: { [Player]: Highlight } = {}
 
 local flagsBySuspect: { [number]: { [number]: boolean } } = {}
 local flagCounts: { [number]: number } = {}
+local firstFlaggedAt: { [number]: number } = {}
 local lastFlaggedAt: { [number]: number } = {}
+local roundParticipants: { [number]: boolean } = {}
+local flagsUsedByFlagger: { [number]: number } = {}
 local lastKillerByVictim: { [Player]: number } = {}
 local currentAccusedUserId: number? = nil
 local verdictEffectToken = 0
@@ -489,11 +496,57 @@ local function spawnCharacterAsync(player: Player)
 	end)
 end
 
+local function remainingFlagsFor(userId: number): number
+	return math.max(0, Config.MaxFlagsPerRound - (flagsUsedByFlagger[userId] or 0))
+end
+
+local function countRoundParticipants(): number
+	local count = 0
+	for _ in roundParticipants do
+		count += 1
+	end
+	return count
+end
+
+local function resetTribunalAttributes(roundState: Folder)
+	roundState:SetAttribute("TribunalStage", "")
+	roundState:SetAttribute("BanVotes", 0)
+	roundState:SetAttribute("LegitVotes", 0)
+	roundState:SetAttribute("AccusedFlagCount", 0)
+	roundState:SetAttribute("EligibleVoterCount", 0)
+	roundState:SetAttribute("RequiredBanVotes", 0)
+end
+
+local function setConnectedRemainingFlags(value: number)
+	for _, player in Players:GetPlayers() do
+		if player.Parent == Players then
+			player:SetAttribute("RemainingFlags", value)
+		end
+	end
+end
+
 local function clearRoundTracking()
 	table.clear(flagsBySuspect)
 	table.clear(flagCounts)
+	table.clear(firstFlaggedAt)
 	table.clear(lastFlaggedAt)
+	table.clear(roundParticipants)
+	table.clear(flagsUsedByFlagger)
 	table.clear(lastKillerByVictim)
+end
+
+function TribunalManager.ComputeMinFlagsToQualify(participantCount: number): number
+	if participantCount >= Config.TribunalLargeLobbyMinParticipants then
+		return Config.TribunalLargeLobbyMinFlags
+	end
+	return Config.TribunalSmallLobbyMinFlags
+end
+
+function TribunalManager.ComputeRequiredBanVotes(eligibleVoterCount: number): number
+	if eligibleVoterCount <= 0 then
+		return 0
+	end
+	return math.floor(eligibleVoterCount / 2) + 1
 end
 
 local function placeDefendantOnPodium(player: Player, character: Model, courtroom: CourtroomRefs)
@@ -583,6 +636,7 @@ end
 
 local function setupPlayer(player: Player)
 	respawnTokens[player] = respawnTokens[player] or 0
+	player:SetAttribute("RemainingFlags", 0)
 	characterAddedConnections[player] = player.CharacterAdded:Connect(function(character)
 		onCharacterAdded(player, character)
 	end)
@@ -603,25 +657,40 @@ local function isOnPad(position: Vector3, pad: BasePart): boolean
 		and position.Y <= padTopY + 14
 end
 
-local function waitCountdown(roundState: Folder, duration: number, onTick: (() -> ())?)
+local function waitCountdown(
+	roundState: Folder,
+	duration: number,
+	onTick: (() -> ())?,
+	shouldAbort: (() -> boolean)?
+): boolean
 	local deadline = time() + duration
 	local remaining = duration
 	roundState:SetAttribute("RemainingTime", remaining)
 	while remaining > 0 do
+		if shouldAbort and shouldAbort() then
+			return true
+		end
 		if onTick then
 			onTick()
 		end
 		local waitTime = math.min(0.1, math.max(0.01, deadline - time()))
 		task.wait(waitTime)
+		if shouldAbort and shouldAbort() then
+			return true
+		end
 		local nextRemaining = math.max(0, math.ceil(deadline - time()))
 		if nextRemaining ~= remaining then
 			remaining = nextRemaining
 			roundState:SetAttribute("RemainingTime", remaining)
 		end
 	end
+	if shouldAbort and shouldAbort() then
+		return true
+	end
 	if onTick then
 		onTick()
 	end
+	return false
 end
 
 function TribunalManager.OnPlayerEliminated(killer: Player, victim: Player)
@@ -635,31 +704,45 @@ function TribunalManager.OnPlayerEliminated(killer: Player, victim: Player)
 	end
 end
 
-function TribunalManager.FlagSuspect(flagger: Player, targetUserId: number): (boolean, string)
+function TribunalManager.FlagSuspect(flagger: Player, targetUserId: number): (boolean, string, number)
 	if flagger.Parent ~= Players then
-		return false, "Player unavailable."
+		return false, "Player unavailable.", 0
 	end
+	local remaining = remainingFlagsFor(flagger.UserId)
 	if not isFinitePositiveInteger(targetUserId) then
-		return false, "Invalid suspect."
+		return false, "Invalid suspect.", remaining
 	end
 	local roundState = roundStateRef
 	if not roundState or roundState:GetAttribute("Phase") ~= "Firefight" then
-		return false, "Flagging is only open during Firefight."
+		return false, "Flagging is only open during Firefight.", 0
+	end
+	if not roundParticipants[flagger.UserId] then
+		return false, "You joined after Firefight started and cannot flag this round.", 0
+	end
+	if not roundParticipants[targetUserId] then
+		return false, "Suspect joined after Firefight started.", remaining
 	end
 
 	if targetUserId == flagger.UserId and not isStudioSolo() then
-		return false, "You cannot flag yourself."
+		return false, "You cannot flag yourself.", remaining
 	end
 
 	local targetPlayer = Players:GetPlayerByUserId(targetUserId)
 	if not targetPlayer or targetPlayer.Parent ~= Players then
-		return false, "Suspect is no longer connected."
+		return false, "Suspect is no longer connected.", remaining
 	end
 
 	local suspectFlags = flagsBySuspect[targetUserId]
 	if suspectFlags and suspectFlags[flagger.UserId] then
-		return false, "You already flagged " .. targetPlayer.Name .. "."
+		return false, "You already flagged " .. targetPlayer.Name .. ".", remaining
 	end
+
+	if remaining <= 0 then
+		return false, "No flags remaining this round.", 0
+	end
+
+	flagsUsedByFlagger[flagger.UserId] = (flagsUsedByFlagger[flagger.UserId] or 0) + 1
+	remaining = remainingFlagsFor(flagger.UserId)
 
 	if not suspectFlags then
 		suspectFlags = {}
@@ -667,15 +750,21 @@ function TribunalManager.FlagSuspect(flagger: Player, targetUserId: number): (bo
 	end
 	suspectFlags[flagger.UserId] = true
 	flagCounts[targetUserId] = (flagCounts[targetUserId] or 0) + 1
-	lastFlaggedAt[targetUserId] = time()
+	local now = time()
+	if firstFlaggedAt[targetUserId] == nil then
+		firstFlaggedAt[targetUserId] = now
+	end
+	lastFlaggedAt[targetUserId] = now
 	ReplayRecorder.PinSuspectClip(targetUserId)
+	flagger:SetAttribute("RemainingFlags", remaining)
 
-	return true, "Flagged " .. targetPlayer.Name .. "."
+	return true, "Flagged " .. targetPlayer.Name .. " (" .. tostring(remaining) .. " left).", remaining
 end
 
 function TribunalManager.ShouldRunTribunal(): boolean
-	for userId, count in flagCounts do
-		if count >= 1 and Players:GetPlayerByUserId(userId) ~= nil then
+	local minFlags = TribunalManager.ComputeMinFlagsToQualify(countRoundParticipants())
+	for userId in roundParticipants do
+		if (flagCounts[userId] or 0) >= minFlags and Players:GetPlayerByUserId(userId) ~= nil then
 			return true
 		end
 	end
@@ -685,16 +774,25 @@ end
 function TribunalManager.RunTribunal(roundState: Folder)
 	clearVerdictEffects()
 
+	local minFlags = TribunalManager.ComputeMinFlagsToQualify(countRoundParticipants())
 	local accusedPlayer: Player? = nil
+	local selectedUserId = math.huge
 	local bestCount = 0
-	local bestFlagTime = -math.huge
-	for userId, count in flagCounts do
-		if count >= 1 then
+	local bestFlagTime = math.huge
+	for userId in roundParticipants do
+		local count = flagCounts[userId] or 0
+		if count >= minFlags then
 			local candidate = Players:GetPlayerByUserId(userId)
 			if candidate then
-				local flaggedTime = lastFlaggedAt[userId] or 0
-				if count > bestCount or (count == bestCount and flaggedTime > bestFlagTime) then
+				local flaggedTime = lastFlaggedAt[userId] or math.huge
+				local isBetter = count > bestCount
+					or (
+						count == bestCount
+						and (flaggedTime < bestFlagTime or (flaggedTime == bestFlagTime and userId < selectedUserId))
+					)
+				if isBetter then
 					accusedPlayer = candidate
+					selectedUserId = userId
 					bestCount = count
 					bestFlagTime = flaggedTime
 				end
@@ -709,6 +807,24 @@ function TribunalManager.RunTribunal(roundState: Folder)
 	local accusedUserId = accusedPlayer.UserId
 	local accusedName = accusedPlayer.Name
 	currentAccusedUserId = accusedUserId
+
+	local soloStudioAtStart = isStudioSolo()
+	local eligibleVoters: { [number]: boolean } = {}
+	local eligibleVoterCount = 0
+	for _, player in Players:GetPlayers() do
+		if player.Parent ~= Players then
+			continue
+		end
+		if not roundParticipants[player.UserId] then
+			continue
+		end
+		if player.UserId == accusedUserId and not soloStudioAtStart then
+			continue
+		end
+		eligibleVoters[player.UserId] = true
+		eligibleVoterCount += 1
+	end
+	local requiredBanVotes = TribunalManager.ComputeRequiredBanVotes(eligibleVoterCount)
 
 	for _, player in Players:GetPlayers() do
 		respawnTokens[player] = (respawnTokens[player] or 0) + 1
@@ -772,8 +888,56 @@ function TribunalManager.RunTribunal(roundState: Folder)
 		end
 	end
 
+	local banVotes = 0
+	local legitVotes = 0
+	roundState:SetAttribute("AccusedFlagCount", bestCount)
+	roundState:SetAttribute("EligibleVoterCount", eligibleVoterCount)
+	roundState:SetAttribute("RequiredBanVotes", requiredBanVotes)
 	roundState:SetAttribute("BanVotes", 0)
 	roundState:SetAttribute("LegitVotes", 0)
+
+	local function isDefendantDisconnected(): boolean
+		return Players:GetPlayerByUserId(accusedUserId) == nil
+	end
+
+	local function handleDefendantLeft()
+		local wasCheating = CheatManager.WasCheating(accusedUserId)
+		local outcome: TribunalOutcome = if wasCheating then "UNDETECTED" else "LEGIT"
+		CoinsManager.SettleRound(accusedUserId, outcome, CheatManager.ResolvePlayerRoundOutcome)
+
+		roundState:SetAttribute("TribunalStage", "Verdict")
+		courtroom.backdropText.Text = string.format("TRIBUNAL ENDED\n%s disconnected", accusedName)
+
+		if tribunalEventRemote then
+			local verdictPayload: TribunalEventPayload = {
+				stage = "Verdict",
+				accusedUserId = accusedUserId,
+				accusedName = accusedName,
+				duration = Config.TribunalVerdictDuration,
+				outcome = outcome,
+				votedBan = false,
+				banVotes = banVotes,
+				legitVotes = legitVotes,
+				flagCount = bestCount,
+				eligibleVoterCount = eligibleVoterCount,
+				requiredBanVotes = requiredBanVotes,
+				defendantLeft = true,
+			}
+			tribunalEventRemote:FireAllClients(verdictPayload)
+		end
+
+		waitCountdown(roundState, Config.TribunalVerdictDuration, nil, nil)
+
+		currentAccusedUserId = nil
+		resetTribunalAttributes(roundState)
+		courtroom.backdropText.Text = "TRIBUNAL COURTROOM"
+	end
+
+	if isDefendantDisconnected() then
+		handleDefendantLeft()
+		return
+	end
+
 	roundState:SetAttribute("TribunalStage", "Replay")
 	courtroom.backdropText.Text = string.format("TRIBUNAL COURTROOM\nREVIEWING: %s", accusedName)
 
@@ -785,11 +949,22 @@ function TribunalManager.RunTribunal(roundState: Folder)
 			accusedName = accusedName,
 			duration = Config.TribunalReplayDuration,
 			clip = clip,
+			flagCount = bestCount,
+			eligibleVoterCount = eligibleVoterCount,
+			requiredBanVotes = requiredBanVotes,
 		}
 		tribunalEventRemote:FireAllClients(replayPayload)
 	end
 
-	waitCountdown(roundState, Config.TribunalReplayDuration, nil)
+	if waitCountdown(roundState, Config.TribunalReplayDuration, nil, isDefendantDisconnected) then
+		handleDefendantLeft()
+		return
+	end
+
+	if isDefendantDisconnected() then
+		handleDefendantLeft()
+		return
+	end
 
 	roundState:SetAttribute("TribunalStage", "Voting")
 	if tribunalEventRemote then
@@ -798,25 +973,25 @@ function TribunalManager.RunTribunal(roundState: Folder)
 			accusedUserId = accusedUserId,
 			accusedName = accusedName,
 			duration = Config.TribunalVoteDuration,
+			flagCount = bestCount,
+			eligibleVoterCount = eligibleVoterCount,
+			requiredBanVotes = requiredBanVotes,
 		}
 		tribunalEventRemote:FireAllClients(votingPayload)
 	end
 
 	local lastVotes: { [Player]: PadVote } = {}
-	local banVotes = 0
-	local legitVotes = 0
 
 	local function pollVotes()
 		local nextVotes: { [Player]: PadVote } = {}
 		local nextBan = 0
 		local nextLegit = 0
-		local soloStudio = isStudioSolo()
 
 		for _, player in Players:GetPlayers() do
 			if player.Parent ~= Players then
 				continue
 			end
-			if player.UserId == accusedUserId and not soloStudio then
+			if not eligibleVoters[player.UserId] then
 				continue
 			end
 			local character = player.Character
@@ -846,13 +1021,26 @@ function TribunalManager.RunTribunal(roundState: Folder)
 			legitVotes = nextLegit
 			roundState:SetAttribute("LegitVotes", legitVotes)
 		end
-		courtroom.backdropText.Text =
-			string.format("VOTE NOW: %s\nBAN: %d  |  LEGIT: %d", accusedName, banVotes, legitVotes)
+		courtroom.backdropText.Text = string.format(
+			"VOTE NOW: %s\nBAN: %d / %d NEEDED  |  LEGIT: %d",
+			accusedName,
+			banVotes,
+			requiredBanVotes,
+			legitVotes
+		)
 	end
 
-	waitCountdown(roundState, Config.TribunalVoteDuration, pollVotes)
+	if waitCountdown(roundState, Config.TribunalVoteDuration, pollVotes, isDefendantDisconnected) then
+		handleDefendantLeft()
+		return
+	end
 
-	local votedBan = banVotes > legitVotes
+	if isDefendantDisconnected() then
+		handleDefendantLeft()
+		return
+	end
+
+	local votedBan = (eligibleVoterCount > 0) and (banVotes >= requiredBanVotes)
 	local wasCheating = CheatManager.WasCheating(accusedUserId)
 	local outcome: TribunalOutcome
 	if wasCheating and votedBan then
@@ -910,11 +1098,12 @@ function TribunalManager.RunTribunal(roundState: Folder)
 
 	roundState:SetAttribute("TribunalStage", "Verdict")
 	courtroom.backdropText.Text = string.format(
-		"VERDICT: %s\n%s (%s)\nBAN: %d  |  LEGIT: %d",
+		"VERDICT: %s\n%s (%s)\nBAN: %d / %d  |  LEGIT: %d",
 		outcome,
 		accusedName,
 		if wasCheating then "CHEATING" else "CLEAN",
 		banVotes,
+		requiredBanVotes,
 		legitVotes
 	)
 
@@ -930,16 +1119,17 @@ function TribunalManager.RunTribunal(roundState: Folder)
 			banVotes = banVotes,
 			legitVotes = legitVotes,
 			banEffectId = banEffectId,
+			flagCount = bestCount,
+			eligibleVoterCount = eligibleVoterCount,
+			requiredBanVotes = requiredBanVotes,
 		}
 		tribunalEventRemote:FireAllClients(verdictPayload)
 	end
 
-	waitCountdown(roundState, Config.TribunalVerdictDuration, nil)
+	waitCountdown(roundState, Config.TribunalVerdictDuration, nil, nil)
 
 	currentAccusedUserId = nil
-	roundState:SetAttribute("TribunalStage", "")
-	roundState:SetAttribute("BanVotes", 0)
-	roundState:SetAttribute("LegitVotes", 0)
+	resetTribunalAttributes(roundState)
 	courtroom.backdropText.Text = "TRIBUNAL COURTROOM"
 end
 
@@ -954,9 +1144,7 @@ function TribunalManager.Start()
 	local roundState = ReplicatedStorage:WaitForChild("RoundState")
 	assert(roundState:IsA("Folder"), "RoundState must be a Folder")
 	roundStateRef = roundState
-	roundState:SetAttribute("TribunalStage", "")
-	roundState:SetAttribute("BanVotes", 0)
-	roundState:SetAttribute("LegitVotes", 0)
+	resetTribunalAttributes(roundState)
 
 	local remoteFolder = Instance.new("Folder")
 	remoteFolder.Name = "TribunalRemotes"
@@ -975,12 +1163,17 @@ function TribunalManager.Start()
 	tribunalEvent.Parent = remoteFolder
 	tribunalEventRemote = tribunalEvent
 
-	flagSuspect.OnServerInvoke = function(flagger: Player, targetUserId: unknown): (boolean, string)
+	flagSuspect.OnServerInvoke = function(flagger: Player, targetUserId: unknown): (boolean, string, number)
 		if flagger.Parent ~= Players then
-			return false, "Player unavailable."
+			return false, "Player unavailable.", 0
 		end
+		local remaining = if roundStateRef
+				and roundStateRef:GetAttribute("Phase") == "Firefight"
+				and roundParticipants[flagger.UserId]
+			then remainingFlagsFor(flagger.UserId)
+			else 0
 		if not isFinitePositiveInteger(targetUserId) then
-			return false, "Invalid suspect."
+			return false, "Invalid suspect.", remaining
 		end
 		return TribunalManager.FlagSuspect(flagger, targetUserId :: number)
 	end
@@ -1022,9 +1215,8 @@ function TribunalManager.Start()
 			clearVerdictEffects()
 			currentAccusedUserId = nil
 			clearRoundTracking()
-			roundState:SetAttribute("TribunalStage", "")
-			roundState:SetAttribute("BanVotes", 0)
-			roundState:SetAttribute("LegitVotes", 0)
+			resetTribunalAttributes(roundState)
+			setConnectedRemainingFlags(0)
 
 			local players = Players:GetPlayers()
 			for _, player in players do
@@ -1045,6 +1237,17 @@ function TribunalManager.Start()
 			end
 		elseif phase == "Prep" then
 			clearRoundTracking()
+			setConnectedRemainingFlags(0)
+		elseif phase == "Firefight" then
+			clearRoundTracking()
+			for _, player in Players:GetPlayers() do
+				if player.Parent == Players then
+					roundParticipants[player.UserId] = true
+					player:SetAttribute("RemainingFlags", Config.MaxFlagsPerRound)
+				end
+			end
+		else
+			setConnectedRemainingFlags(0)
 		end
 	end)
 end

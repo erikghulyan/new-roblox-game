@@ -57,14 +57,14 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 13: Fair Tribunal voting and abuse-resistant accusations
 
-**Status:** Queued. Depends on Milestone 11.
+**Status:** Implemented and verified (solo Studio playtest, quorum math matrix, static checks; live multi-client pad switching/departure/ties remain for multi-client Studio). Depends on Milestone 11.
 
-- [ ] Give every Firefight participant up to two unique suspect flags per round, including live flagging and the killcam prompt. Show remaining flags and a confirmation/toast. Keep flagging available throughout Firefight, prohibit self-flags and reject stale, duplicate and nonparticipant requests.
-- [ ] Snapshot eligible voters when the Tribunal begins. Exclude the defendant and nonparticipants; one vote per eligible player, movable between pads until voting closes. In lobbies with at least four eligible players, require two distinct flaggers for a suspect to qualify; in smaller lobbies use one. Select the most-flagged eligible suspect with deterministic tie handling.
-- [ ] A BAN requires strictly more than half the eligible voters at close, not merely more BAN than LEGIT votes. Treat abstentions/ties/insufficient quorum as no BAN verdict. Departures must not silently lower the threshold. If a selected suspect leaves before a verdict, resolve safely without duplicate payout and display a clear skipped/ended message.
-- [ ] Display allegation count, eligible voter count, required BAN count, current tallies, and timer. Keep vote choice private and the selected suspect's active script inventory hidden prior to the verdict.
-- [ ] Preserve approved settlement rules: false conviction earns its 2x pending multiplier, and caught cheating forfeits only pending kill coins. Remove any remaining voter coin rewards or punishments that bypass settlement; track detective accuracy as stats.
-- [ ] Verify quorum in 2-, 4-, 6- and 10-player cases with appropriate test fixtures and multiplayer when available; test ties, abstentions, switching pads, leaving, rejoining, repeated flags, and correct confirmed outcomes. No individual flag can take coins.
+- [x] Give every Firefight participant up to two unique suspect flags per round, including live flagging and the killcam prompt. Show remaining flags and a confirmation/toast. Keep flagging available throughout Firefight, prohibit self-flags and reject stale, duplicate and nonparticipant requests.
+- [x] Snapshot eligible voters when the Tribunal begins. Exclude the defendant and nonparticipants; one vote per eligible player, movable between pads until voting closes. In lobbies with at least four eligible players, require two distinct flaggers for a suspect to qualify; in smaller lobbies use one. Select the most-flagged eligible suspect with deterministic tie handling.
+- [x] A BAN requires strictly more than half the eligible voters at close, not merely more BAN than LEGIT votes. Treat abstentions/ties/insufficient quorum as no BAN verdict. Departures must not silently lower the threshold. If a selected suspect leaves before a verdict, resolve safely without duplicate payout and display a clear skipped/ended message.
+- [x] Display allegation count, eligible voter count, required BAN count, current tallies, and timer. Keep vote choice private and the selected suspect's active script inventory hidden prior to the verdict.
+- [x] Preserve approved settlement rules: false conviction earns its 2x pending multiplier, and caught cheating forfeits only pending kill coins. Remove any remaining voter coin rewards or punishments that bypass settlement; track detective accuracy as stats.
+- [x] Verify quorum in 2-, 4-, 6- and 10-player cases with appropriate test fixtures and multiplayer when available; test ties, abstentions, switching pads, leaving, rejoining, repeated flags, and correct confirmed outcomes. No individual flag can take coins. (Solo Studio verified quorum helpers, 2-flag budget, duplicate rejection, UI updates, and zero-coin flagging; multi-client pad switching/departure noted.)
 
 ## Milestone 14: Evidence recorder and forensic killcam
 

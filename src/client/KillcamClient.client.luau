@@ -31,6 +31,10 @@ type TribunalPayload = {
 	banVotes: number?,
 	legitVotes: number?,
 	banEffectId: string?,
+	flagCount: number?,
+	eligibleVoterCount: number?,
+	requiredBanVotes: number?,
+	defendantLeft: boolean?,
 }
 
 local player = Players.LocalPlayer
@@ -129,13 +133,13 @@ local flagHint = Instance.new("TextLabel")
 flagHint.Name = "FlagHint"
 flagHint.AnchorPoint = Vector2.new(0, 1)
 flagHint.Position = UDim2.new(0, 18, 1, -24)
-flagHint.Size = UDim2.fromOffset(192, 34)
+flagHint.Size = UDim2.fromOffset(238, 34)
 flagHint.BackgroundColor3 = UITheme.Colors.BgPrimary
 flagHint.BackgroundTransparency = 0.2
 flagHint.BorderSizePixel = 0
 flagHint.Font = UITheme.Fonts.Heading
-flagHint.Text = "[F] FLAG SUSPECT"
-flagHint.TextColor3 = UITheme.Colors.TextPrimary
+flagHint.Text = "[F] NO FLAGS LEFT"
+flagHint.TextColor3 = UITheme.Colors.TextMuted
 flagHint.TextSize = 13
 flagHint.Visible = false
 flagHint.Parent = gui
@@ -172,7 +176,7 @@ local flagMenuPanel = Instance.new("Frame")
 flagMenuPanel.Name = "FlagMenuPanel"
 flagMenuPanel.AnchorPoint = Vector2.new(0.5, 0.5)
 flagMenuPanel.Position = UDim2.fromScale(0.5, 0.5)
-flagMenuPanel.Size = UDim2.fromOffset(340, 396)
+flagMenuPanel.Size = UDim2.fromOffset(360, 396)
 flagMenuPanel.BackgroundColor3 = UITheme.Colors.BgPrimary
 flagMenuPanel.BackgroundTransparency = 0.06
 flagMenuPanel.BorderSizePixel = 0
@@ -199,7 +203,7 @@ flagMenuSubtitle.Position = UDim2.fromOffset(14, 36)
 flagMenuSubtitle.Size = UDim2.new(1, -28, 0, 18)
 flagMenuSubtitle.BackgroundTransparency = 1
 flagMenuSubtitle.Font = UITheme.Fonts.Regular
-flagMenuSubtitle.Text = "Press [1]-[9] or click player  |  [F] / [Esc] close"
+flagMenuSubtitle.Text = "Flags left: 0  |  [1]-[9] or click  |  [F]/[Esc] close"
 flagMenuSubtitle.TextColor3 = UITheme.Colors.TextSecondary
 flagMenuSubtitle.TextSize = 12
 flagMenuSubtitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -259,7 +263,7 @@ local tribunalBanner = Instance.new("Frame")
 tribunalBanner.Name = "TribunalBanner"
 tribunalBanner.AnchorPoint = Vector2.new(0.5, 0)
 tribunalBanner.Position = UDim2.new(0.5, 0, 0, 98)
-tribunalBanner.Size = UDim2.fromOffset(600, 92)
+tribunalBanner.Size = UDim2.fromOffset(640, 92)
 tribunalBanner.BackgroundColor3 = UITheme.Colors.BgPrimary
 tribunalBanner.BackgroundTransparency = 0.08
 tribunalBanner.BorderSizePixel = 0
@@ -276,6 +280,7 @@ tribunalTitleLabel.BackgroundTransparency = 1
 tribunalTitleLabel.Font = UITheme.Fonts.Heading
 tribunalTitleLabel.TextColor3 = UITheme.Colors.TextPrimary
 tribunalTitleLabel.TextSize = 21
+tribunalTitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 tribunalTitleLabel.Text = ""
 tribunalTitleLabel.Parent = tribunalBanner
 
@@ -401,6 +406,49 @@ local function isSoloStudio(): boolean
 	return RunService:IsStudio() and #Players:GetPlayers() == 1
 end
 
+local function readNonNegInt(value: unknown, fallback: number): number
+	if typeof(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+		return fallback
+	end
+	return math.max(0, math.floor(value))
+end
+
+local function getRemainingFlags(): number
+	return readNonNegInt(player:GetAttribute("RemainingFlags"), 0)
+end
+
+local function updateKillcamBannerText(remainingOverride: number?)
+	if not killcamActive or activeKillcamSuspectUserId == nil then
+		return
+	end
+	if flaggedThisRound[activeKillcamSuspectUserId] == true then
+		killcamLabel.Text = "KILLCAM: " .. activeKillcamSuspectName .. " — FLAGGED ✓"
+		return
+	end
+	local remaining = if remainingOverride ~= nil then remainingOverride else getRemainingFlags()
+	if remaining > 0 then
+		killcamLabel.Text =
+			string.format("KILLCAM: %s — Press [F] to FLAG (%d left)", activeKillcamSuspectName, remaining)
+	else
+		killcamLabel.Text = "KILLCAM: " .. activeKillcamSuspectName .. " — No flags left"
+	end
+end
+
+local function refreshRemainingFlagsUI(remainingOverride: number?, refreshKillcam: boolean?)
+	local remaining = if remainingOverride ~= nil then remainingOverride else getRemainingFlags()
+	if remaining > 0 then
+		flagHint.Text = string.format("[F] FLAG SUSPECT (%d LEFT)", remaining)
+		flagHint.TextColor3 = UITheme.Colors.TextPrimary
+	else
+		flagHint.Text = "[F] NO FLAGS LEFT"
+		flagHint.TextColor3 = UITheme.Colors.TextMuted
+	end
+	flagMenuSubtitle.Text = string.format("Flags left: %d  |  [1]-[9] or click  |  [F]/[Esc] close", remaining)
+	if refreshKillcam ~= false and killcamActive then
+		updateKillcamBannerText(remaining)
+	end
+end
+
 local function showToast(message: string, isPositive: boolean)
 	toastGeneration += 1
 	local generation = toastGeneration
@@ -468,6 +516,7 @@ local function setFlagMenuOpen(open: boolean)
 	menuContext.Enabled = open
 	flagMenuPanel.Visible = open
 	if open then
+		refreshRemainingFlagsUI(nil, false)
 		refreshFlagMenuList()
 	end
 end
@@ -481,7 +530,7 @@ local function submitFlag(targetUserId: number, targetName: string)
 	end
 	flagInFlight = true
 	task.spawn(function()
-		local ok, accepted, message = pcall(function(): (boolean, string)
+		local ok, accepted, message, remaining = pcall(function(): (boolean, string, number?)
 			return flagSuspectRemote:InvokeServer(targetUserId)
 		end)
 		flagInFlight = false
@@ -489,16 +538,18 @@ local function submitFlag(targetUserId: number, targetName: string)
 			showToast("Flag failed: connection error.", false)
 			return
 		end
+		local remainingOverride: number? = if typeof(remaining) == "number"
+			then readNonNegInt(remaining, getRemainingFlags())
+			else nil
 		if accepted then
 			flaggedThisRound[targetUserId] = true
-			if killcamActive and activeKillcamSuspectUserId == targetUserId then
-				killcamLabel.Text = "KILLCAM: " .. activeKillcamSuspectName .. " — FLAGGED ✓"
-			end
+			refreshRemainingFlagsUI(remainingOverride, true)
 			showToast(
 				if typeof(message) == "string" and message ~= "" then message else ("Flagged " .. targetName),
 				true
 			)
 		else
+			refreshRemainingFlagsUI(remainingOverride, false)
 			local errText = if typeof(message) == "string" and message ~= "" then message else "Unable to flag."
 			if killcamActive and activeKillcamSuspectUserId == targetUserId then
 				killcamLabel.Text = "KILLCAM: " .. activeKillcamSuspectName .. " — " .. errText
@@ -1148,11 +1199,19 @@ local function updateTribunalVotesText()
 	if phase == "Intermission" or phase == "Prep" then
 		return
 	end
-	local banRaw = roundState:GetAttribute("BanVotes")
-	local legitRaw = roundState:GetAttribute("LegitVotes")
-	local banVotes = if typeof(banRaw) == "number" then banRaw else 0
-	local legitVotes = if typeof(legitRaw) == "number" then legitRaw else 0
-	tribunalSubLabel.Text = string.format("BAN: %d   |   LEGIT: %d", banVotes, legitVotes)
+	local flagCount = readNonNegInt(roundState:GetAttribute("AccusedFlagCount"), 0)
+	local voterCount = readNonNegInt(roundState:GetAttribute("EligibleVoterCount"), 0)
+	local requiredBan = readNonNegInt(roundState:GetAttribute("RequiredBanVotes"), 0)
+	local banVotes = readNonNegInt(roundState:GetAttribute("BanVotes"), 0)
+	local legitVotes = readNonNegInt(roundState:GetAttribute("LegitVotes"), 0)
+	tribunalSubLabel.Text = string.format(
+		"Flags: %d  |  Voters: %d  |  BAN: %d/%d  |  LEGIT: %d",
+		flagCount,
+		voterCount,
+		banVotes,
+		requiredBan,
+		legitVotes
+	)
 end
 
 -- Input Handlers
@@ -1249,10 +1308,7 @@ playKillcamRemote.OnClientEvent:Connect(function(clip: SerializedClip)
 	activeKillcamSuspectName = clip.suspectName
 	player:SetAttribute("KillcamActive", true)
 
-	local alreadyFlagged = flaggedThisRound[clip.suspectUserId] == true
-	killcamLabel.Text = if alreadyFlagged
-		then "KILLCAM: " .. clip.suspectName .. " — FLAGGED ✓"
-		else "KILLCAM: " .. clip.suspectName .. " — Press [F] to FLAG SUSPECT"
+	updateKillcamBannerText()
 	killcamBanner.Visible = true
 
 	playClip(clip, "Killcam", generation)
@@ -1327,10 +1383,26 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 		player:SetAttribute("TribunalReplayActive", false)
 		restoreCustomCamera()
 
+		if payload.defendantLeft == true then
+			tribunalStroke.Color = UITheme.Colors.BorderHighlight
+			tribunalTitleLabel.TextColor3 = UITheme.Colors.TextPrimary
+			tribunalTitleLabel.Text = string.format("TRIBUNAL ENDED — %s disconnected", currentAccusedName)
+			tribunalSubLabel.Text = "No BAN verdict issued. Round earnings settled safely."
+			tribunalBanner.Visible = true
+			return
+		end
+
 		local outcome = payload.outcome or "LEGIT"
 		local wasCheating = payload.wasCheating == true
-		local banVotes = if typeof(payload.banVotes) == "number" then payload.banVotes else 0
-		local legitVotes = if typeof(payload.legitVotes) == "number" then payload.legitVotes else 0
+		local banVotes = if typeof(payload.banVotes) == "number"
+			then readNonNegInt(payload.banVotes, 0)
+			else readNonNegInt(roundState:GetAttribute("BanVotes"), 0)
+		local legitVotes = if typeof(payload.legitVotes) == "number"
+			then readNonNegInt(payload.legitVotes, 0)
+			else readNonNegInt(roundState:GetAttribute("LegitVotes"), 0)
+		local requiredBan = if typeof(payload.requiredBanVotes) == "number"
+			then readNonNegInt(payload.requiredBanVotes, 0)
+			else readNonNegInt(roundState:GetAttribute("RequiredBanVotes"), 0)
 
 		if outcome == "EXPOSED" then
 			tribunalStroke.Color = Color3.fromRGB(245, 72, 82)
@@ -1348,7 +1420,7 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 
 		local truthText = if wasCheating then "WAS CHEATING" else "WAS LEGIT"
 		tribunalTitleLabel.Text = string.format("VERDICT: %s (%s — %s)", outcome, currentAccusedName, truthText)
-		tribunalSubLabel.Text = string.format("Final Votes — BAN: %d  |  LEGIT: %d", banVotes, legitVotes)
+		tribunalSubLabel.Text = string.format("Final — BAN: %d/%d  |  LEGIT: %d", banVotes, requiredBan, legitVotes)
 		tribunalBanner.Visible = true
 
 		if payload.votedBan == true then
@@ -1420,8 +1492,14 @@ player:GetAttributeChangedSignal("KillcamActive"):Connect(function()
 	local active = player:GetAttribute("KillcamActive") == true
 	flagHint.Visible = (roundState:GetAttribute("Phase") == "Firefight") and not active
 end)
+player:GetAttributeChangedSignal("RemainingFlags"):Connect(function()
+	refreshRemainingFlagsUI()
+end)
 
 roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
+roundState:GetAttributeChangedSignal("AccusedFlagCount"):Connect(updateTribunalVotesText)
+roundState:GetAttributeChangedSignal("EligibleVoterCount"):Connect(updateTribunalVotesText)
+roundState:GetAttributeChangedSignal("RequiredBanVotes"):Connect(updateTribunalVotesText)
 roundState:GetAttributeChangedSignal("BanVotes"):Connect(updateTribunalVotesText)
 roundState:GetAttributeChangedSignal("LegitVotes"):Connect(updateTribunalVotesText)
 
@@ -1473,4 +1551,5 @@ if player.Character then
 	watchCharacter(player.Character)
 end
 
+refreshRemainingFlagsUI(nil, false)
 updatePhase()

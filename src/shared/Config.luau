@@ -65,5 +65,9 @@ return table.freeze({
 	TribunalReplayDuration = 9,
 	TribunalVoteDuration = 15,
 	TribunalVerdictDuration = 4,
+	MaxFlagsPerRound = 2,
+	TribunalLargeLobbyMinParticipants = 4,
+	TribunalLargeLobbyMinFlags = 2,
+	TribunalSmallLobbyMinFlags = 1,
 	CourtroomOrigin = Vector3.new(0, 200, 1600),
 })
