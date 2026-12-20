@@ -1,5 +1,9 @@
 --!strict
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+
 type PartEntry = {
 	part: BasePart,
 	offset: CFrame,
@@ -63,6 +67,7 @@ local ViewmodelController = {}
 local activeModel: Model? = nil
 local activeCamera: Camera? = nil
 local activeWeaponKey: string? = nil
+local activeFinishKey: string? = nil
 local activeParts: { PartEntry } = {}
 local muzzleFlashPart: BasePart? = nil
 
@@ -128,15 +133,19 @@ local function makePart(
 	})
 end
 
-local function buildWeaponModel(weaponKey: string, camera: Camera): (Model, { PartEntry }, BasePart)
+local function buildWeaponModel(
+	weaponKey: string,
+	camera: Camera,
+	finish: CosmeticsConfig.WeaponFinish
+): (Model, { PartEntry }, BasePart)
 	local model = Instance.new("Model")
 	model.Name = "FPViewmodel"
 	local entries: { PartEntry } = {}
 
-	local slateDark = Color3.fromRGB(30, 35, 44)
-	local slateMid = Color3.fromRGB(52, 60, 74)
-	local gunmetal = Color3.fromRGB(72, 82, 96)
-	local accentGold = Color3.fromRGB(255, 206, 86)
+	local slateDark = finish.primary
+	local slateMid = finish.secondary
+	local gunmetal = finish.metal
+	local accentGold = finish.accent
 	local steel = Color3.fromRGB(145, 158, 176)
 
 	if weaponKey == "pistol" then
@@ -488,6 +497,7 @@ function ViewmodelController.Destroy()
 	end
 	activeCamera = nil
 	activeWeaponKey = nil
+	activeFinishKey = nil
 	table.clear(activeParts)
 end
 
@@ -578,12 +588,22 @@ function ViewmodelController.Update(
 	end
 
 	local key = normalizeWeaponKey(weaponKey)
-	if not activeModel or not activeModel.Parent or activeCamera ~= camera or activeWeaponKey ~= key then
+	local finishId = Players.LocalPlayer:GetAttribute(CosmeticsConfig.AttributeNames.weaponFinish)
+	local finish = if typeof(finishId) == "string" then CosmeticsConfig.WeaponFinishesById[finishId] else nil
+	finish = finish or CosmeticsConfig.WeaponFinishesById[CosmeticsConfig.DefaultIds.weaponFinish]
+	if
+		not activeModel
+		or not activeModel.Parent
+		or activeCamera ~= camera
+		or activeWeaponKey ~= key
+		or activeFinishKey ~= finish.id
+	then
 		ViewmodelController.Destroy()
-		local model, entries, flash = buildWeaponModel(key, camera)
+		local model, entries, flash = buildWeaponModel(key, camera, finish)
 		activeModel = model
 		activeCamera = camera
 		activeWeaponKey = key
+		activeFinishKey = finish.id
 		activeParts = entries
 		muzzleFlashPart = flash
 	end

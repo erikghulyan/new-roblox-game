@@ -21,6 +21,7 @@ local function emptySnapshot(): CosmeticsSnapshot
 		revision = 0,
 		owned = {},
 		equipped = {},
+		progress = {},
 	}
 end
 
@@ -33,6 +34,7 @@ local function cloneSnapshot(state: CosmeticsSnapshot): CosmeticsSnapshot
 		revision = state.revision,
 		owned = ownedCopy,
 		equipped = table.clone(state.equipped),
+		progress = table.clone(state.progress),
 	}
 end
 
@@ -45,7 +47,7 @@ local function createDefaultState(): CosmeticsSnapshot
 		local defaultId = CosmeticsConfig.DefaultIds[category]
 		categoryOwned[defaultId] = true
 		for _, entry in CosmeticsConfig.ItemsByCategory[category] do
-			if entry.cost == 0 then
+			if entry.cost == 0 and entry.achievementId == nil then
 				categoryOwned[entry.id] = true
 			end
 		end
@@ -57,6 +59,7 @@ local function createDefaultState(): CosmeticsSnapshot
 		revision = 0,
 		owned = owned,
 		equipped = equipped,
+		progress = {},
 	}
 end
 
@@ -70,19 +73,37 @@ end
 
 local function ensurePlayerState(player: Player): CosmeticsSnapshot
 	local existing = states[player]
-	if existing then
-		return existing
-	end
-
-	local state = createDefaultState()
+	local state = existing or createDefaultState()
 	local profile = DataManager.GetProfile(player)
+	local changed = false
+	local stats = profile.stats
+	local progress = {
+		kills = stats.kills,
+		deaths = stats.deaths,
+		correctBans = stats.correctBans,
+		undetectedStreaks = stats.undetectedStreaks,
+		bestUndetectedStreak = stats.bestUndetectedStreak,
+		falseBansSurvived = stats.falseBansSurvived,
+		timesBanned = stats.timesBanned,
+		completedMatches = stats.completedMatches,
+		legitRounds = stats.legitRounds,
+	}
+	for key, value in progress do
+		if state.progress[key] ~= value then
+			state.progress[key] = value
+			changed = true
+		end
+	end
 	for _, category in CosmeticsConfig.CategoryOrder do
 		local catalog = CosmeticsConfig.ItemsByCategoryAndId[category]
 		local profileOwned = profile.unlockedCosmetics[category]
 		if profileOwned then
 			for itemId, flag in profileOwned do
 				if typeof(itemId) == "string" and flag == true and catalog[itemId] ~= nil then
-					state.owned[category][itemId] = true
+					if not state.owned[category][itemId] then
+						state.owned[category][itemId] = true
+						changed = true
+					end
 				end
 			end
 		end
@@ -94,6 +115,9 @@ local function ensurePlayerState(player: Player): CosmeticsSnapshot
 		end
 	end
 
+	if changed then
+		state.revision += 1
+	end
 	states[player] = state
 	syncPlayerAttributes(player, state)
 	return state
@@ -237,6 +261,9 @@ function CosmeticManager.Start()
 			return false, "Unknown cosmetic item.", cloneSnapshot(state)
 		end
 
+		if item.achievementId then
+			return false, "Earn the achievement to unlock this title.", cloneSnapshot(state)
+		end
 		if state.owned[validCategory][item.id] == true then
 			return false, "Cosmetic already owned.", cloneSnapshot(state)
 		end
@@ -282,7 +309,7 @@ function CosmeticManager.Start()
 		end
 
 		if state.owned[validCategory][item.id] ~= true then
-			if item.cost == 0 then
+			if item.cost == 0 and item.achievementId == nil then
 				state.owned[validCategory][item.id] = true
 			else
 				return false, "Cosmetic not owned.", cloneSnapshot(state)

@@ -263,6 +263,7 @@ function RoundManager.Start()
 			state:SetAttribute("MapId", map.id)
 			state:SetAttribute("MapName", map.displayName)
 			state:SetAttribute("MatchNumber", matchNumber)
+			local completedCompetitivePlayers: { [number]: boolean } = {}
 			for roundNumber = 1, Config.RoundsPerMatch do
 				state:SetAttribute("RoundNumber", roundNumber)
 				CoinsManager.BeginRoundLedger(matchNumber, roundNumber)
@@ -277,6 +278,11 @@ function RoundManager.Start()
 						end
 						-- Idempotent safety net: guarantees every round settles once even if skipped or accused left.
 						CoinsManager.SettleRound(nil, nil, CheatManager.ResolvePlayerRoundOutcome)
+						for _, player in Players:GetPlayers() do
+							if ParticipationManager.IsCompetitiveParticipant(player.UserId) then
+								completedCompetitivePlayers[player.UserId] = true
+							end
+						end
 					else
 						runPhase(state, phase)
 						if phase == "Firefight" then
@@ -296,6 +302,9 @@ function RoundManager.Start()
 				end
 			end
 			for _, player in connectedPlayers do
+				if completedCompetitivePlayers[player.UserId] then
+					DataManager.IncrementStat(player, "completedMatches", 1)
+				end
 				task.spawn(DataManager.SavePlayer, player)
 			end
 

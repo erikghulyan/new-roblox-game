@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local ProgressionConfig = require(ReplicatedStorage.Shared.ProgressionConfig)
 
 export type LifetimeStats = {
 	kills: number,
@@ -17,9 +18,19 @@ export type LifetimeStats = {
 	bestUndetectedStreak: number,
 	falseBansSurvived: number,
 	timesBanned: number,
+	completedMatches: number,
+	legitRounds: number,
 }
 
-export type StatKey = "kills" | "deaths" | "correctBans" | "undetectedStreaks" | "falseBansSurvived" | "timesBanned"
+export type StatKey =
+	"kills"
+	| "deaths"
+	| "correctBans"
+	| "undetectedStreaks"
+	| "falseBansSurvived"
+	| "timesBanned"
+	| "completedMatches"
+	| "legitRounds"
 
 export type PlayerProfile = {
 	lobbyCoins: number,
@@ -80,7 +91,7 @@ local function defaultOwnedCosmetics(): { [string]: { [string]: boolean } }
 		local defaultId = CosmeticsConfig.DefaultIds[category]
 		catOwned[defaultId] = true
 		for _, entry in CosmeticsConfig.ItemsByCategory[category] do
-			if entry.cost == 0 then
+			if entry.cost == 0 and entry.achievementId == nil then
 				catOwned[entry.id] = true
 			end
 		end
@@ -106,6 +117,8 @@ local function defaultStats(): LifetimeStats
 		bestUndetectedStreak = 0,
 		falseBansSurvived = 0,
 		timesBanned = 0,
+		completedMatches = 0,
+		legitRounds = 0,
 	}
 end
 
@@ -216,10 +229,24 @@ local function sanitizeProfile(raw: unknown): PlayerProfile
 			bestUndetectedStreak = clampInt(rawStats.bestUndetectedStreak, 0),
 			falseBansSurvived = clampInt(rawStats.falseBansSurvived, 0),
 			timesBanned = clampInt(rawStats.timesBanned, 0),
+			completedMatches = clampInt(rawStats.completedMatches, 0),
+			legitRounds = clampInt(rawStats.legitRounds, 0),
 		}
 	end
 
 	return profile
+end
+
+local function refreshAchievements(profile: PlayerProfile): boolean
+	local changed = false
+	local owned = profile.unlockedCosmetics.title
+	for _, achievement in ProgressionConfig.Achievements do
+		if profile.stats[achievement.stat] >= achievement.target and not owned[achievement.titleId] then
+			owned[achievement.titleId] = true
+			changed = true
+		end
+	end
+	return changed
 end
 
 local function syncLobbyCoinsAttribute(player: Player, profile: PlayerProfile)
@@ -280,7 +307,7 @@ local function loadProfile(player: Player): PlayerProfile
 	local profile = sanitizeProfile(loadedRaw)
 	profiles[userId] = profile
 	savedProfiles[userId] = cloneProfile(profile)
-	dirty[userId] = false
+	dirty[userId] = loaded and refreshAchievements(profile)
 	loadingProfiles[userId] = nil
 	syncLobbyCoinsAttribute(player, profile)
 	return profile
@@ -366,21 +393,12 @@ function DataManager.IncrementStat(player: Player, statKey: StatKey, delta: numb
 	if not available[player.UserId] then
 		return
 	end
-	if statKey == "kills" then
-		profile.stats.kills = math.min(Config.MaxCoins, profile.stats.kills + step)
-	elseif statKey == "deaths" then
-		profile.stats.deaths = math.min(Config.MaxCoins, profile.stats.deaths + step)
-	elseif statKey == "correctBans" then
-		profile.stats.correctBans = math.min(Config.MaxCoins, profile.stats.correctBans + step)
-	elseif statKey == "undetectedStreaks" then
-		profile.stats.undetectedStreaks = math.min(Config.MaxCoins, profile.stats.undetectedStreaks + step)
-	elseif statKey == "falseBansSurvived" then
-		profile.stats.falseBansSurvived = math.min(Config.MaxCoins, profile.stats.falseBansSurvived + step)
-	elseif statKey == "timesBanned" then
-		profile.stats.timesBanned = math.min(Config.MaxCoins, profile.stats.timesBanned + step)
-	else
+	local value = profile.stats[statKey]
+	if typeof(value) ~= "number" then
 		return
 	end
+	profile.stats[statKey] = math.min(Config.MaxCoins, value + step)
+	refreshAchievements(profile)
 	dirty[player.UserId] = true
 end
 
@@ -436,6 +454,7 @@ function DataManager.SetCosmetics(
 
 	profile.unlockedCosmetics = cleanOwned
 	profile.equippedCosmetics = cleanEquipped
+	refreshAchievements(profile)
 	dirty[player.UserId] = true
 end
 
@@ -455,8 +474,16 @@ local function mergeChanges(remote: PlayerProfile, baseline: PlayerProfile, snap
 			remote.equippedCosmetics[category] = nextEquip
 		end
 	end
-	local statsKeys: { StatKey } =
-		{ "kills", "deaths", "correctBans", "undetectedStreaks", "falseBansSurvived", "timesBanned" }
+	local statsKeys: { StatKey } = {
+		"kills",
+		"deaths",
+		"correctBans",
+		"undetectedStreaks",
+		"falseBansSurvived",
+		"timesBanned",
+		"completedMatches",
+		"legitRounds",
+	}
 	for _, key in statsKeys do
 		remote.stats[key] =
 			math.clamp(remote.stats[key] + (snapshot.stats[key] - baseline.stats[key]), 0, Config.MaxCoins)
@@ -465,6 +492,7 @@ local function mergeChanges(remote: PlayerProfile, baseline: PlayerProfile, snap
 	for _, receipt in snapshot.bankReceipts do
 		appendReceipt(remote.bankReceipts, receipt)
 	end
+	refreshAchievements(remote)
 	return remote
 end
 

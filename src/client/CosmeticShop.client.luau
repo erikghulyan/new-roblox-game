@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local ProgressionConfig = require(ReplicatedStorage.Shared.ProgressionConfig)
 local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 type CosmeticCategory = CosmeticsConfig.CosmeticCategory
@@ -38,6 +39,8 @@ local Radii = UITheme.Radii
 local activeCategory: CosmeticCategory = CosmeticsConfig.CategoryOrder[1]
 local revision = -1
 local inFlight = false
+local profileOpen = false
+local progress: { [string]: number } = {}
 
 local function createDefaultOwned(): { [string]: { [string]: boolean } }
 	local nextOwned: { [string]: { [string]: boolean } } = {}
@@ -97,8 +100,8 @@ UITheme.ApplyStroke(toggleButton, Colors.Border)
 local panel = Instance.new("Frame")
 panel.Name = "CosmeticShopPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.52)
-panel.Size = UDim2.new(0.92, 0, 0, 440)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromScale(0.92, 0.94)
 panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.05
 panel.BorderSizePixel = 0
@@ -106,7 +109,7 @@ panel.Visible = false
 panel.Parent = gui
 
 local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(580, 440)
+sizeConstraint.MaxSize = Vector2.new(620, 440)
 sizeConstraint.Parent = panel
 
 UITheme.ApplyCorner(panel, Radii.Md)
@@ -134,7 +137,8 @@ end
 
 local titleLabel = makeLabel(panel, "Title", "COSMETIC SHOP", Fonts.Heading, 20, Colors.TextPrimary)
 titleLabel.Position = UDim2.fromOffset(14, 10)
-titleLabel.Size = UDim2.new(1, -60, 0, 24)
+titleLabel.Size = UDim2.new(1, -160, 0, 24)
+titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 local coinsLabel = makeLabel(panel, "Coins", "LOBBY COINS: 0", Fonts.Heading, 15, Colors.AccentGreen)
 coinsLabel.Position = UDim2.fromOffset(14, 34)
@@ -163,17 +167,86 @@ tabBar.Size = UDim2.new(1, -24, 0, 32)
 tabBar.BackgroundTransparency = 1
 tabBar.Parent = panel
 
-local statusLabel = makeLabel(
-	panel,
-	"Status",
-	"> Spend Lobby Coins on Ban Hammers, Ban Effects, and Executor Themes.",
-	Fonts.Body,
-	13,
-	Colors.TextMuted
-)
+local profileButton = Instance.new("TextButton")
+profileButton.Name = "Profile"
+profileButton.Text = "PROFILE"
+profileButton.Position = UDim2.new(1, -147, 0, 12)
+profileButton.Size = UDim2.fromOffset(96, 26)
+profileButton.BackgroundColor3 = Colors.ButtonDefault
+profileButton.TextColor3 = Colors.AccentGold
+profileButton.Font = Fonts.Heading
+profileButton.TextSize = 13
+profileButton.Modal = true
+profileButton.Parent = panel
+UITheme.ApplyCorner(profileButton, Radii.Sm)
+UITheme.ApplyStroke(profileButton, Colors.Border)
+
+local itemList = Instance.new("ScrollingFrame")
+itemList.Name = "Items"
+itemList.Position = UDim2.fromOffset(12, 100)
+itemList.Size = UDim2.new(1, -24, 1, -140)
+itemList.BackgroundTransparency = 1
+itemList.BorderSizePixel = 0
+itemList.ScrollBarThickness = 5
+itemList.CanvasSize = UDim2.fromOffset(0, 0)
+itemList.Parent = panel
+
+local profileList = Instance.new("ScrollingFrame")
+profileList.Name = "Progression"
+profileList.Position = UDim2.fromOffset(12, 60)
+profileList.Size = UDim2.new(1, -24, 1, -100)
+profileList.BackgroundTransparency = 1
+profileList.BorderSizePixel = 0
+profileList.ScrollBarThickness = 5
+profileList.CanvasSize = UDim2.fromOffset(0, 440)
+profileList.Visible = false
+profileList.Parent = panel
+local lifetimeLabel = makeLabel(profileList, "Lifetime", "", Fonts.Heading, 14, Colors.TextPrimary)
+lifetimeLabel.Position = UDim2.fromOffset(8, 0)
+lifetimeLabel.Size = UDim2.new(1, -16, 0, 65)
+lifetimeLabel.TextWrapped = true
+local achievementRows: { [string]: { name: TextLabel, progress: TextLabel } } = {}
+for index, achievement in ProgressionConfig.Achievements do
+	local row = Instance.new("Frame")
+	row.Name = achievement.id
+	row.Position = UDim2.fromOffset(0, 70 + (index - 1) * 60)
+	row.Size = UDim2.new(1, -8, 0, 55)
+	row.BackgroundColor3 = Colors.BgRow
+	row.BorderSizePixel = 0
+	row.Parent = profileList
+	UITheme.ApplyCorner(row, Radii.Sm)
+	local name = makeLabel(row, "Achievement", achievement.name, Fonts.Heading, 14, Colors.TextPrimary)
+	name.Position = UDim2.fromOffset(10, 4)
+	name.Size = UDim2.new(1, -20, 0, 23)
+	local value = makeLabel(row, "Progress", "", Fonts.Body, 12, Colors.TextMuted)
+	value.Position = UDim2.fromOffset(10, 27)
+	value.Size = UDim2.new(1, -20, 0, 22)
+	value.TextTruncate = Enum.TextTruncate.AtEnd
+	achievementRows[achievement.id] = { name = name, progress = value }
+end
+profileList.CanvasSize = UDim2.fromOffset(0, 70 + #ProgressionConfig.Achievements * 60)
+
+local statusLabel =
+	makeLabel(panel, "Status", "> Equip cosmetics or view achievement progress.", Fonts.Body, 13, Colors.TextMuted)
 statusLabel.Position = UDim2.new(0, 14, 1, -36)
 statusLabel.Size = UDim2.new(1, -28, 0, 26)
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+local function resizeContent()
+	local compact = panel.AbsoluteSize.Y < 260 and panel.AbsoluteSize.X >= 400
+	titleLabel.Size = if compact then UDim2.new(0.48, -16, 0, 24) else UDim2.new(1, -160, 0, 24)
+	coinsLabel.Position = if compact then UDim2.new(0.48, 0, 0, 12) else UDim2.fromOffset(14, 34)
+	coinsLabel.Size = if compact then UDim2.new(0.52, -154, 0, 20) else UDim2.new(1, -60, 0, 20)
+	coinsLabel.TextScaled = compact
+	tabBar.Position = UDim2.fromOffset(12, if compact then 40 else 60)
+	itemList.Position = UDim2.fromOffset(12, if compact then 78 else 100)
+	itemList.Size = UDim2.new(1, -24, 1, if compact then -104 else -140)
+	profileList.Position = UDim2.fromOffset(12, if compact then 40 else 60)
+	profileList.Size = UDim2.new(1, -24, 1, if compact then -66 else -100)
+	statusLabel.Position = UDim2.new(0, 14, 1, if compact then -25 else -36)
+	statusLabel.Size = UDim2.new(1, -28, 0, if compact then 20 else 26)
+end
+panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeContent)
 
 type TabWidgets = {
 	button: TextButton,
@@ -208,6 +281,28 @@ local function formatPrice(cost: number): string
 end
 
 local function updateUI()
+	profileList.Visible = profileOpen
+	itemList.Visible = not profileOpen
+	tabBar.Visible = not profileOpen
+	profileButton.Text = if profileOpen then "SHOP" else "PROFILE"
+	titleLabel.Text = if profileOpen then "PLAYER PROFILE" else "COSMETIC SHOP"
+	lifetimeLabel.Text = string.format(
+		"Matches %d  |  Kills %d  |  Deaths %d\nCorrect BAN votes %d  |  Legit rounds %d  |  Unconvicted %d",
+		progress.completedMatches or 0,
+		progress.kills or 0,
+		progress.deaths or 0,
+		progress.correctBans or 0,
+		progress.legitRounds or 0,
+		progress.undetectedStreaks or 0
+	)
+	for _, achievement in ProgressionConfig.Achievements do
+		local row = achievementRows[achievement.id]
+		local value = math.min(achievement.target, progress[achievement.stat] or 0)
+		local earned = value >= achievement.target
+		row.name.TextColor3 = if earned then Colors.AccentGreen else Colors.TextPrimary
+		row.name.Text = string.format("%s     %d/%d", achievement.name, value, achievement.target)
+		row.progress.Text = if earned then "UNLOCKED  |  " .. achievement.description else achievement.description
+	end
 	coinsLabel.Text = string.format("LOBBY COINS: %d", getLobbyCoins())
 
 	for _, category in CosmeticsConfig.CategoryOrder do
@@ -221,6 +316,7 @@ local function updateUI()
 	end
 
 	local entries = CosmeticsConfig.ItemsByCategory[activeCategory]
+	itemList.CanvasSize = UDim2.fromOffset(0, #entries * 73)
 	local categoryOwned = owned[activeCategory]
 	local categoryEquipped = equipped[activeCategory]
 
@@ -239,7 +335,8 @@ local function updateUI()
 		row.priceLabel.Text = formatPrice(entry.cost)
 
 		local isEquipped = categoryEquipped == entry.id
-		local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true) or entry.cost <= 0
+		local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true)
+			or (entry.cost <= 0 and entry.achievementId == nil)
 		local canAfford = getLobbyCoins() >= entry.cost
 
 		if isEquipped then
@@ -258,6 +355,22 @@ local function updateUI()
 			row.actionButton.BackgroundColor3 = Colors.ButtonDefault
 			row.actionStroke.Color = Colors.Border
 			row.actionButton.AutoButtonColor = not inFlight
+		elseif entry.achievementId then
+			local achievement = ProgressionConfig.ById[entry.achievementId]
+			row.priceLabel.Text = if achievement
+				then string.format(
+					"%d/%d",
+					math.min(achievement.target, progress[achievement.stat] or 0),
+					achievement.target
+				)
+				else "LOCKED"
+			row.priceLabel.TextColor3 = Colors.TextMuted
+			row.actionButton.Text = "LOCKED"
+			row.actionButton.TextColor3 = Colors.TextMuted
+			row.actionButton.BackgroundColor3 = Colors.ButtonDisabled
+			row.actionStroke.Color = Colors.Border
+			row.stroke.Color = Colors.Border
+			row.actionButton.AutoButtonColor = false
 		elseif canAfford then
 			row.stroke.Color = Colors.Border
 			row.priceLabel.TextColor3 = Colors.AccentGold
@@ -319,6 +432,13 @@ local function applySnapshot(snapshot: unknown)
 
 	owned = nextOwned
 	equipped = nextEquipped
+	if typeof(raw.progress) == "table" then
+		for key, value in raw.progress :: { [unknown]: unknown } do
+			if typeof(key) == "string" and typeof(value) == "number" and value >= 0 and value < math.huge then
+				progress[key] = math.floor(value)
+			end
+		end
+	end
 	updateUI()
 end
 
@@ -336,7 +456,12 @@ local function activateRow(entry: CosmeticCatalogEntry)
 		return
 	end
 
-	local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true) or entry.cost <= 0
+	local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true)
+		or (entry.cost <= 0 and entry.achievementId == nil)
+	if entry.achievementId and not isOwned then
+		setStatus("> Earn " .. entry.description, Colors.TextMuted)
+		return
+	end
 	inFlight = true
 	setStatus(
 		string.format("> %s %s...", if isOwned then "Equipping" else "Purchasing", entry.displayName),
@@ -382,8 +507,13 @@ for index, category in CosmeticsConfig.CategoryOrder do
 	local tabButton = Instance.new("TextButton")
 	tabButton.Name = category .. "Tab"
 	tabButton.Text = CosmeticsConfig.CategoryLabels[category]
-	tabButton.Position = UDim2.new((index - 1) / 3, (index - 1) * 3, 0, 0)
-	tabButton.Size = UDim2.new(1 / 3, -6, 1, 0)
+	tabButton.Position = UDim2.fromScale((index - 1) / #CosmeticsConfig.CategoryOrder, 0)
+	tabButton.Size = UDim2.new(1 / #CosmeticsConfig.CategoryOrder, -4, 1, 0)
+	tabButton.TextScaled = true
+	local textConstraint = Instance.new("UITextSizeConstraint")
+	textConstraint.MinTextSize = 9
+	textConstraint.MaxTextSize = 13
+	textConstraint.Parent = tabButton
 	tabButton.BackgroundColor3 = Colors.TabIdleBg
 	tabButton.BorderSizePixel = 0
 	tabButton.Font = Fonts.Heading
@@ -403,19 +533,24 @@ for index, category in CosmeticsConfig.CategoryOrder do
 	tabButton.Activated:Connect(function()
 		if activeCategory ~= category then
 			activeCategory = category
+			itemList.CanvasPosition = Vector2.zero
 			updateUI()
 		end
 	end)
 end
 
-for index = 1, 4 do
+local maximumRows = 0
+for _, category in CosmeticsConfig.CategoryOrder do
+	maximumRows = math.max(maximumRows, #CosmeticsConfig.ItemsByCategory[category])
+end
+for index = 1, maximumRows do
 	local row = Instance.new("Frame")
 	row.Name = "ItemRow" .. tostring(index)
-	row.Position = UDim2.fromOffset(12, 100 + (index - 1) * 73)
-	row.Size = UDim2.new(1, -24, 0, 68)
+	row.Position = UDim2.fromOffset(0, (index - 1) * 73)
+	row.Size = UDim2.new(1, -8, 0, 68)
 	row.BackgroundColor3 = Colors.BgRow
 	row.BorderSizePixel = 0
-	row.Parent = panel
+	row.Parent = itemList
 
 	UITheme.ApplyCorner(row, Radii.Sm)
 	local rowStroke = UITheme.ApplyStroke(row, Colors.Border)
@@ -433,25 +568,25 @@ for index = 1, 4 do
 
 	local nameLabel = makeLabel(row, "ItemName", "", Fonts.Heading, 15, Colors.TextPrimary)
 	nameLabel.Position = UDim2.fromOffset(60, 8)
-	nameLabel.Size = UDim2.new(1, -280, 0, 20)
+	nameLabel.Size = UDim2.new(1, -176, 0, 20)
 	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local priceLabel = makeLabel(row, "Price", "", Fonts.Heading, 13, Colors.AccentGold)
-	priceLabel.Position = UDim2.new(1, -216, 0, 9)
-	priceLabel.Size = UDim2.fromOffset(78, 18)
-	priceLabel.TextXAlignment = Enum.TextXAlignment.Right
+	priceLabel.Position = UDim2.new(1, -110, 0, 43)
+	priceLabel.Size = UDim2.fromOffset(100, 18)
+	priceLabel.TextXAlignment = Enum.TextXAlignment.Center
 
 	local descLabel = makeLabel(row, "Description", "", Fonts.Regular, 11, Colors.TextMuted)
 	descLabel.Position = UDim2.fromOffset(60, 30)
-	descLabel.Size = UDim2.new(1, -198, 0, 30)
+	descLabel.Size = UDim2.new(1, -176, 0, 30)
 	descLabel.TextWrapped = true
 	descLabel.TextYAlignment = Enum.TextYAlignment.Top
 
 	local actionButton = Instance.new("TextButton")
 	actionButton.Name = "ActionButton"
 	actionButton.Text = ""
-	actionButton.Position = UDim2.new(1, -128, 0.5, -17)
-	actionButton.Size = UDim2.fromOffset(118, 34)
+	actionButton.Position = UDim2.new(1, -110, 0, 7)
+	actionButton.Size = UDim2.fromOffset(100, 34)
 	actionButton.BackgroundColor3 = Colors.ButtonDefault
 	actionButton.BorderSizePixel = 0
 	actionButton.Font = Fonts.Heading
@@ -570,6 +705,9 @@ local function syncAnyMenuOpen()
 end
 
 local function getFirstVisibleActionButton(): GuiObject
+	if profileOpen then
+		return profileButton
+	end
 	for _, row in rowWidgets do
 		if row.frame.Visible then
 			return row.actionButton
@@ -585,6 +723,14 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 		return
 	end
 	if panel.Visible then
+		task.spawn(function()
+			local ok, snapshot = pcall(function()
+				return getCosmetics:InvokeServer()
+			end)
+			if ok then
+				applySnapshot(snapshot)
+			end
+		end)
 		if InputDevice.GetDevice() == "Gamepad" then
 			GuiService.SelectedObject = getFirstVisibleActionButton()
 		end
@@ -611,7 +757,7 @@ local function updatePhase()
 	toggleButton.Visible = inIntermission
 	toggleContext.Enabled = inIntermission
 	if inIntermission then
-		setStatus("> Spend Lobby Coins on Ban Hammers, Ban Effects, and Executor Themes.", Colors.TextMuted)
+		setStatus("> Equip cosmetics or view achievement progress.", Colors.TextMuted)
 	else
 		panel.Visible = false
 		openContext.Enabled = false
@@ -625,6 +771,11 @@ roundState:GetAttributeChangedSignal("Phase"):Connect(updatePhase)
 updateUI()
 updatePhase()
 gui.Parent = playerGui
+resizeContent()
+profileButton.Activated:Connect(function()
+	profileOpen = not profileOpen
+	updateUI()
+end)
 
 task.spawn(function()
 	local ok, snapshot = pcall(function()

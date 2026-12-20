@@ -9,6 +9,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local ParticipationManager = {}
 local phase: Config.Phase = "Intermission"
 local eligibleByUserId: { [number]: Player } = {}
+local competitiveParticipants: { [number]: boolean } = {}
 local started = false
 local LOBBY_ORIGIN = Vector3.new(0, 200, 1240)
 
@@ -22,14 +23,37 @@ local function updatePlayer(player: Player)
 	)
 end
 
+local function updateCompetitiveParticipants()
+	if phase ~= "Firefight" then
+		return
+	end
+	local connected: { Player } = {}
+	for _, player in Players:GetPlayers() do
+		if eligibleByUserId[player.UserId] then
+			table.insert(connected, player)
+		end
+	end
+	if #connected >= 2 then
+		for _, player in connected do
+			competitiveParticipants[player.UserId] = true
+		end
+	end
+end
+
+function ParticipationManager.IsCompetitiveParticipant(userId: number): boolean
+	return competitiveParticipants[userId] == true
+end
+
 function ParticipationManager.EnterPhase(nextPhase: Config.Phase)
 	phase = nextPhase
 	if nextPhase == "Intermission" then
 		table.clear(eligibleByUserId)
+		table.clear(competitiveParticipants)
 	end
 	for _, player in Players:GetPlayers() do
 		updatePlayer(player)
 	end
+	updateCompetitiveParticipants()
 end
 
 function ParticipationManager.IsEligible(player: Player): boolean
@@ -74,6 +98,7 @@ function ParticipationManager.Start()
 	Players.PlayerAdded:Connect(function(player)
 		local previous = eligibleByUserId[player.UserId]
 		updatePlayer(player)
+		updateCompetitiveParticipants()
 		if previous and previous ~= player then
 			player:SetAttribute("RejoinedRound", true)
 			task.delay(5, function()

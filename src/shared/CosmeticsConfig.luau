@@ -1,6 +1,6 @@
 --!strict
 
-export type CosmeticCategory = "banHammer" | "banEffect" | "executorTheme"
+export type CosmeticCategory = "banHammer" | "banEffect" | "executorTheme" | "weaponFinish" | "title"
 
 export type BanHammerStyle = {
 	id: string,
@@ -43,6 +43,7 @@ export type ExecutorTheme = {
 }
 
 export type CosmeticCatalogEntry = {
+	achievementId: string?,
 	id: string,
 	displayName: string,
 	cost: number,
@@ -54,30 +55,39 @@ export type CosmeticsSnapshot = {
 	revision: number,
 	owned: { [string]: { [string]: boolean } },
 	equipped: { [string]: string },
+	progress: { [string]: number },
 }
 
 local categoryOrder: { CosmeticCategory } = table.freeze({
 	"banHammer" :: CosmeticCategory,
 	"banEffect" :: CosmeticCategory,
 	"executorTheme" :: CosmeticCategory,
+	"weaponFinish" :: CosmeticCategory,
+	"title" :: CosmeticCategory,
 })
 
 local categoryLabels: { [CosmeticCategory]: string } = table.freeze({
-	banHammer = "Ban Hammers",
-	banEffect = "Ban Effects",
-	executorTheme = "Executor Themes",
+	banHammer = "Hammers",
+	banEffect = "Effects",
+	executorTheme = "Themes",
+	weaponFinish = "Finishes",
+	title = "Titles",
 })
 
 local attributeNames: { [CosmeticCategory]: string } = table.freeze({
 	banHammer = "EquippedBanHammer",
 	banEffect = "EquippedBanEffect",
 	executorTheme = "EquippedExecutorTheme",
+	weaponFinish = "EquippedWeaponFinish",
+	title = "EquippedTitle",
 })
 
 local defaultIds: { [CosmeticCategory]: string } = table.freeze({
 	banHammer = "classic_crimson",
 	banEffect = "classic_flash",
 	executorTheme = "terminal_green",
+	weaponFinish = "standard_slate",
+	title = "no_title",
 })
 
 local banHammers: { BanHammerStyle } = {
@@ -237,6 +247,186 @@ local executorThemes: { ExecutorTheme } = {
 	}),
 }
 
+table.insert(
+	banHammers,
+	table.freeze({
+		id = "industrial_gavel",
+		displayName = "Industrial Gavel",
+		cost = 325,
+		description = "Brushed alloy head with a bold orange safety stripe.",
+		headColor = Color3.fromRGB(111, 126, 141),
+		headMaterial = Enum.Material.Metal,
+		handleColor = Color3.fromRGB(42, 47, 55),
+		handleMaterial = Enum.Material.SmoothPlastic,
+		trimColor = Color3.fromRGB(238, 139, 64),
+		trimMaterial = Enum.Material.Neon,
+		scale = 1.05,
+		swatchColor = Color3.fromRGB(238, 139, 64),
+	})
+)
+table.insert(
+	banEffects,
+	table.freeze({
+		id = "mint_wave",
+		displayName = "Mint Wave",
+		cost = 275,
+		description = "A luminous mint and silver shockwave.",
+		effectKind = "shockwave" :: "shockwave",
+		primaryColor = Color3.fromRGB(112, 233, 192),
+		secondaryColor = Color3.fromRGB(209, 233, 235),
+		swatchColor = Color3.fromRGB(112, 233, 192),
+	})
+)
+table.insert(
+	executorThemes,
+	table.freeze({
+		id = "amber_terminal",
+		displayName = "Amber Terminal",
+		cost = 225,
+		description = "Warm amber text on a graphite console.",
+		panelColor = Color3.fromRGB(29, 25, 22),
+		rowColor = Color3.fromRGB(20, 18, 16),
+		buttonColor = Color3.fromRGB(59, 42, 24),
+		borderColor = Color3.fromRGB(119, 86, 48),
+		accentColor = Color3.fromRGB(255, 181, 91),
+		mutedColor = Color3.fromRGB(179, 149, 116),
+		swatchColor = Color3.fromRGB(255, 181, 91),
+	})
+)
+
+-- Appearance only: finish colors never change parts, visibility, spread or damage.
+export type WeaponFinish = {
+	id: string,
+	displayName: string,
+	cost: number,
+	description: string,
+	swatchColor: Color3,
+	primary: Color3,
+	secondary: Color3,
+	metal: Color3,
+	accent: Color3,
+}
+
+local weaponFinishes: { WeaponFinish } = {
+	{
+		id = "standard_slate",
+		displayName = "Standard Slate",
+		cost = 0,
+		description = "Factory gunmetal and gold sights.",
+		swatchColor = Color3.fromRGB(52, 60, 74),
+		primary = Color3.fromRGB(30, 35, 44),
+		secondary = Color3.fromRGB(52, 60, 74),
+		metal = Color3.fromRGB(72, 82, 96),
+		accent = Color3.fromRGB(255, 206, 86),
+	},
+	{
+		id = "oxide",
+		displayName = "Oxide",
+		cost = 125,
+		description = "Warm rust-orange panels with charcoal hardware.",
+		swatchColor = Color3.fromRGB(167, 83, 41),
+		primary = Color3.fromRGB(55, 38, 31),
+		secondary = Color3.fromRGB(167, 83, 41),
+		metal = Color3.fromRGB(86, 79, 72),
+		accent = Color3.fromRGB(255, 199, 104),
+	},
+	{
+		id = "frostline",
+		displayName = "Frostline",
+		cost = 250,
+		description = "Matte glacier blue and pale steel.",
+		swatchColor = Color3.fromRGB(119, 177, 196),
+		primary = Color3.fromRGB(42, 63, 76),
+		secondary = Color3.fromRGB(119, 177, 196),
+		metal = Color3.fromRGB(91, 114, 125),
+		accent = Color3.fromRGB(183, 238, 255),
+	},
+	{
+		id = "violet_circuit",
+		displayName = "Violet Circuit",
+		cost = 350,
+		description = "Dark graphite with violet circuit accents.",
+		swatchColor = Color3.fromRGB(141, 92, 196),
+		primary = Color3.fromRGB(37, 31, 53),
+		secondary = Color3.fromRGB(85, 63, 124),
+		metal = Color3.fromRGB(93, 84, 111),
+		accent = Color3.fromRGB(197, 151, 248),
+	},
+}
+
+local titles: { CosmeticCatalogEntry } = {
+	{
+		id = "no_title",
+		displayName = "No Title",
+		cost = 0,
+		description = "Remove your equipped title.",
+		swatchColor = Color3.fromRGB(105, 114, 128),
+	},
+	{
+		id = "contender",
+		displayName = "Contender",
+		cost = 0,
+		achievementId = "firstMatch",
+		description = "Complete your first competitive match.",
+		swatchColor = Color3.fromRGB(113, 184, 225),
+	},
+	{
+		id = "detective",
+		displayName = "Detective",
+		cost = 0,
+		achievementId = "firstVerdict",
+		description = "Correctly vote BAN once.",
+		swatchColor = Color3.fromRGB(255, 207, 114),
+	},
+	{
+		id = "marksman",
+		displayName = "Marksman",
+		cost = 0,
+		achievementId = "tenKills",
+		description = "Earn 10 competitive eliminations.",
+		swatchColor = Color3.fromRGB(126, 211, 163),
+	},
+	{
+		id = "veteran",
+		displayName = "Veteran",
+		cost = 0,
+		achievementId = "fiftyKills",
+		description = "Earn 50 competitive eliminations.",
+		swatchColor = Color3.fromRGB(230, 143, 93),
+	},
+	{
+		id = "ghost",
+		displayName = "Ghost",
+		cost = 0,
+		achievementId = "fiveUndetected",
+		description = "Complete five unconvicted cheat rounds.",
+		swatchColor = Color3.fromRGB(181, 133, 242),
+	},
+	{
+		id = "clean_shot",
+		displayName = "Clean Shot",
+		cost = 0,
+		achievementId = "fiveLegit",
+		description = "Complete five competitive legit rounds.",
+		swatchColor = Color3.fromRGB(109, 221, 205),
+	},
+}
+
+local finishesById: { [string]: WeaponFinish } = {}
+local finishEntries: { CosmeticCatalogEntry } = {}
+local finishEntriesById: { [string]: CosmeticCatalogEntry } = {}
+for _, item in weaponFinishes do
+	table.freeze(item)
+	finishesById[item.id] = item
+	table.insert(finishEntries, item)
+	finishEntriesById[item.id] = item
+end
+local titleEntriesById: { [string]: CosmeticCatalogEntry } = {}
+for _, item in titles do
+	table.freeze(item)
+	titleEntriesById[item.id] = item
+end
+
 local banHammersById: { [string]: BanHammerStyle } = {}
 local banHammerEntries: { CosmeticCatalogEntry } = {}
 local banHammerEntriesById: { [string]: CosmeticCatalogEntry } = {}
@@ -268,12 +458,16 @@ local itemsByCategory: { [CosmeticCategory]: { CosmeticCatalogEntry } } = table.
 	banHammer = table.freeze(banHammerEntries),
 	banEffect = table.freeze(banEffectEntries),
 	executorTheme = table.freeze(executorThemeEntries),
+	weaponFinish = table.freeze(finishEntries),
+	title = table.freeze(titles),
 })
 
 local itemsByCategoryAndId: { [CosmeticCategory]: { [string]: CosmeticCatalogEntry } } = table.freeze({
 	banHammer = table.freeze(banHammerEntriesById),
 	banEffect = table.freeze(banEffectEntriesById),
 	executorTheme = table.freeze(executorThemeEntriesById),
+	weaponFinish = table.freeze(finishEntriesById),
+	title = table.freeze(titleEntriesById),
 })
 
 return table.freeze({
@@ -287,6 +481,7 @@ return table.freeze({
 	BanHammersById = table.freeze(banHammersById),
 	BanEffectsById = table.freeze(banEffectsById),
 	ExecutorThemesById = table.freeze(executorThemesById),
+	WeaponFinishesById = table.freeze(finishesById),
 	ItemsByCategory = itemsByCategory,
 	ItemsByCategoryAndId = itemsByCategoryAndId,
 })

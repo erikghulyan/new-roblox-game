@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local ParticipationManager = require(script.Parent.ParticipationManager)
+local DataManager = require(script.Parent.DataManager)
 
 type TribunalOutcome = Config.TribunalOutcome
 type SettlementReason = Config.SettlementReason
@@ -361,6 +362,9 @@ function CoinsManager.SettleRound(
 
 		local player = Players:GetPlayerByUserId(userId)
 		if player and player.Parent == Players then
+			if not wasCheating and ParticipationManager.IsCompetitiveParticipant(userId) then
+				DataManager.IncrementStat(player, "legitRounds", 1)
+			end
 			syncPlayerWallet(player)
 			if settlementRemote then
 				local payload: RoundSettlementPayload = {

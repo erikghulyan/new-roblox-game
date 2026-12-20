@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local InputDevice = require(ReplicatedStorage.Shared.InputDevice)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
 local Colors = UITheme.Colors
 local Fonts = UITheme.Fonts
 local Radii = UITheme.Radii
@@ -274,10 +275,16 @@ local function renderScoreboard()
 
 	local entries: { ScoreEntry } = {}
 	for _, player in Players:GetPlayers() do
+		local equippedTitle = player:GetAttribute(CosmeticsConfig.AttributeNames.title)
+		local title = if typeof(equippedTitle) == "string"
+			then CosmeticsConfig.ItemsByCategoryAndId.title[equippedTitle]
+			else nil
 		table.insert(entries, {
 			player = player,
 			userId = player.UserId,
-			name = player.Name,
+			name = if title and title.id ~= CosmeticsConfig.DefaultIds.title
+				then player.Name .. " | " .. title.displayName
+				else player.Name,
 			kills = readFiniteInt(player:GetAttribute("MatchKills"), 0),
 			deaths = readFiniteInt(player:GetAttribute("MatchDeaths"), 0),
 			coins = readPlayerCoins(player),
@@ -470,6 +477,10 @@ local function watchPlayer(player: Player)
 	table.insert(watch.connections, player:GetAttributeChangedSignal("MatchKills"):Connect(requestRefresh))
 	table.insert(watch.connections, player:GetAttributeChangedSignal("MatchDeaths"):Connect(requestRefresh))
 	table.insert(watch.connections, player:GetAttributeChangedSignal("TimesBanned"):Connect(requestRefresh))
+	table.insert(
+		watch.connections,
+		player:GetAttributeChangedSignal(CosmeticsConfig.AttributeNames.title):Connect(requestRefresh)
+	)
 
 	local existingLeaderstats = player:FindFirstChild("leaderstats")
 	if existingLeaderstats then

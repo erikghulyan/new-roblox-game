@@ -294,7 +294,7 @@ function CheatManager.ResolvePlayerRoundOutcome(
 	undetectedStreaks[userId] = nextStreak
 	local mult = CheatsConfig.GetStreakMultiplier(nextStreak)
 	local participant = player or ParticipationManager.GetParticipant(userId)
-	if participant then
+	if participant and ParticipationManager.IsCompetitiveParticipant(userId) then
 		MatchStats.RecordUndetectedRound(participant)
 		DataManager.RecordBestStreak(participant, nextStreak)
 	end

@@ -164,13 +164,15 @@ Verification: Studio in-memory fixture seeded 125 legacy lobbyPoints, an owned/e
 
 ## Milestone 23: Cosmetic progression, achievements and retention
 
-**Status:** Queued. Depends on Milestones 12 and 22.
+**Status:** Implemented and verified (solo Studio threshold, equip, persistence and viewmodel QA, normal-config profile UI smoke test; multiplayer/hardware/device and live saves remain release QA checks). Depends on Milestones 12 and 22.
 
-- [ ] Expand the existing cosmetic catalog with original earnable weapon finishes, executor themes, courtroom gavel/strike effects and player titles; consistent UI preview/equip/unequip. Keep current cosmetic IDs and existing ownership intact.
-- [ ] Add small lifetime milestone achievements using verified server stats: first match, first correct Tribunal vote, 10/50 kills, 5 unconvicted cheat rounds, and 5 completed legit rounds. Reward a cosmetic badge/title or visual progress, never combat power or immediately spendable coins.
-- [ ] Add a clear player profile/progression panel with lifetime stats, ownership and achievement progress. Show locked requirements and a preview, with mobile/controller navigation.
-- [ ] Ensure cosmetic ownership and achievement claims save idempotently. Newly earned unlocks are deterministic; no paid randomized reward mechanics or permanent damage/speed increases. Preserve legitimate gun viability.
-- [ ] Verify all unlock thresholds, claims across rejoin, invalid purchases and unauthorized equip requests, no hostile effect on weapon visibility/hitboxes, legacy cosmetics, UI layouts, and no extra currency from repeated claims.
+- [x] Expand the existing cosmetic catalog with original earnable weapon finishes, executor themes, courtroom gavel/strike effects and player titles; consistent UI preview/equip/unequip. Keep current cosmetic IDs and existing ownership intact.
+- [x] Add small lifetime milestone achievements using verified server stats: first match, first correct Tribunal vote, 10/50 kills, 5 unconvicted cheat rounds, and 5 completed legit rounds. Reward a cosmetic badge/title or visual progress, never combat power or immediately spendable coins.
+- [x] Add a clear player profile/progression panel with lifetime stats, ownership and achievement progress. Show locked requirements and a preview, with mobile/controller navigation.
+- [x] Ensure cosmetic ownership and achievement claims save idempotently. Newly earned unlocks are deterministic; no paid randomized reward mechanics or permanent damage/speed increases. Preserve legitimate gun viability.
+- [x] Verify all unlock thresholds, claims across rejoin, invalid purchases and unauthorized equip requests, no hostile effect on weapon visibility/hitboxes, legacy cosmetics, UI layouts, and no extra currency from repeated claims.
+
+Verification: controlled Studio data increments demonstrated all six achievement thresholds and locked-title rejection, no achievement coin grant, idempotent in-memory saves, equip/unequip, a 125-coin finish purchase without duplicate charge, and Oxide colors on noncolliding/nonquery viewmodel parts. The actual profile panel was opened in normal configuration and adapted to the short Studio viewport. Competitive-round progression, rejoin/live saves and physical-device navigation remain release QA checks.
 
 ## Milestone 24: 5v5 team-mode prototype
 
