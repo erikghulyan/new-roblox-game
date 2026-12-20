@@ -9,8 +9,10 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local Config = require(ReplicatedStorage.Shared.Config)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type SerializedClip = Config.SerializedClip
 type SerializedFrame = Config.SerializedFrame
@@ -107,19 +109,11 @@ tomatoSplatOverlay.Visible = false
 tomatoSplatOverlay.Parent = gui
 
 local function makeCorner(parent: GuiObject, radius: number)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = parent
+	UITheme.ApplyCorner(parent, radius)
 end
 
-local function makeStroke(parent: GuiObject, color: Color3, thickness: number, transparency: number?)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = color
-	stroke.Thickness = thickness
-	stroke.Transparency = transparency or 0
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = parent
-	return stroke
+local function makeStroke(parent: GuiObject, color: Color3, thickness: number, transparency: number?): UIStroke
+	return UITheme.ApplyStroke(parent, color, thickness, transparency)
 end
 
 -- Killcam Banner
@@ -153,17 +147,17 @@ flagHint.Name = "FlagHint"
 flagHint.AnchorPoint = Vector2.new(0, 1)
 flagHint.Position = UDim2.new(0, 18, 1, -24)
 flagHint.Size = UDim2.fromOffset(192, 34)
-flagHint.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+flagHint.BackgroundColor3 = UITheme.Colors.BgPrimary
 flagHint.BackgroundTransparency = 0.2
 flagHint.BorderSizePixel = 0
-flagHint.Font = Enum.Font.GothamBold
+flagHint.Font = UITheme.Fonts.Heading
 flagHint.Text = "[F] FLAG SUSPECT"
-flagHint.TextColor3 = Color3.fromRGB(228, 234, 242)
+flagHint.TextColor3 = UITheme.Colors.TextPrimary
 flagHint.TextSize = 13
 flagHint.Visible = false
 flagHint.Parent = gui
-makeCorner(flagHint, 6)
-makeStroke(flagHint, Color3.fromRGB(70, 82, 98), 1, 0.3)
+makeCorner(flagHint, UITheme.Radii.Sm)
+makeStroke(flagHint, UITheme.Colors.Border, 1, 0.25)
 
 -- Toast Notification
 local toastBanner = Instance.new("Frame")
@@ -171,21 +165,21 @@ toastBanner.Name = "ToastBanner"
 toastBanner.AnchorPoint = Vector2.new(0.5, 1)
 toastBanner.Position = UDim2.new(0.5, 0, 1, -28)
 toastBanner.Size = UDim2.fromOffset(440, 38)
-toastBanner.BackgroundColor3 = Color3.fromRGB(18, 24, 32)
+toastBanner.BackgroundColor3 = UITheme.Colors.BgSecondary
 toastBanner.BackgroundTransparency = 0.1
 toastBanner.BorderSizePixel = 0
 toastBanner.Visible = false
 toastBanner.Parent = gui
-makeCorner(toastBanner, 8)
-local toastStroke = makeStroke(toastBanner, Color3.fromRGB(100, 190, 255), 1.5, 0.2)
+makeCorner(toastBanner, UITheme.Radii.Md)
+local toastStroke = makeStroke(toastBanner, UITheme.Colors.AccentBlue, 1.5, 0.2)
 
 local toastLabel = Instance.new("TextLabel")
 toastLabel.Name = "ToastText"
 toastLabel.Size = UDim2.new(1, -20, 1, 0)
 toastLabel.Position = UDim2.fromOffset(10, 0)
 toastLabel.BackgroundTransparency = 1
-toastLabel.Font = Enum.Font.GothamBold
-toastLabel.TextColor3 = Color3.fromRGB(240, 245, 250)
+toastLabel.Font = UITheme.Fonts.Heading
+toastLabel.TextColor3 = UITheme.Colors.TextPrimary
 toastLabel.TextSize = 15
 toastLabel.Text = ""
 toastLabel.Parent = toastBanner
@@ -196,22 +190,22 @@ flagMenuPanel.Name = "FlagMenuPanel"
 flagMenuPanel.AnchorPoint = Vector2.new(0.5, 0.5)
 flagMenuPanel.Position = UDim2.fromScale(0.5, 0.5)
 flagMenuPanel.Size = UDim2.fromOffset(340, 396)
-flagMenuPanel.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+flagMenuPanel.BackgroundColor3 = UITheme.Colors.BgPrimary
 flagMenuPanel.BackgroundTransparency = 0.06
 flagMenuPanel.BorderSizePixel = 0
 flagMenuPanel.Visible = false
 flagMenuPanel.Parent = gui
-makeCorner(flagMenuPanel, 10)
-makeStroke(flagMenuPanel, Color3.fromRGB(235, 92, 92), 2, 0.2)
+makeCorner(flagMenuPanel, UITheme.Radii.Lg)
+makeStroke(flagMenuPanel, UITheme.Colors.AccentRed, 2, 0.2)
 
 local flagMenuTitle = Instance.new("TextLabel")
 flagMenuTitle.Name = "Title"
 flagMenuTitle.Position = UDim2.fromOffset(14, 10)
 flagMenuTitle.Size = UDim2.new(1, -28, 0, 26)
 flagMenuTitle.BackgroundTransparency = 1
-flagMenuTitle.Font = Enum.Font.GothamBold
+flagMenuTitle.Font = UITheme.Fonts.Heading
 flagMenuTitle.Text = "FLAG SUSPECT"
-flagMenuTitle.TextColor3 = Color3.fromRGB(255, 118, 118)
+flagMenuTitle.TextColor3 = UITheme.Colors.AccentRed
 flagMenuTitle.TextSize = 20
 flagMenuTitle.TextXAlignment = Enum.TextXAlignment.Left
 flagMenuTitle.Parent = flagMenuPanel
@@ -221,9 +215,9 @@ flagMenuSubtitle.Name = "Subtitle"
 flagMenuSubtitle.Position = UDim2.fromOffset(14, 36)
 flagMenuSubtitle.Size = UDim2.new(1, -28, 0, 18)
 flagMenuSubtitle.BackgroundTransparency = 1
-flagMenuSubtitle.Font = Enum.Font.Gotham
+flagMenuSubtitle.Font = UITheme.Fonts.Regular
 flagMenuSubtitle.Text = "Press [1]-[9] or click player  |  [F] / [Esc] close"
-flagMenuSubtitle.TextColor3 = Color3.fromRGB(170, 182, 196)
+flagMenuSubtitle.TextColor3 = UITheme.Colors.TextSecondary
 flagMenuSubtitle.TextSize = 12
 flagMenuSubtitle.TextXAlignment = Enum.TextXAlignment.Left
 flagMenuSubtitle.Parent = flagMenuPanel
@@ -233,9 +227,9 @@ flagEmptyLabel.Name = "EmptyMessage"
 flagEmptyLabel.Position = UDim2.fromOffset(14, 70)
 flagEmptyLabel.Size = UDim2.new(1, -28, 0, 34)
 flagEmptyLabel.BackgroundTransparency = 1
-flagEmptyLabel.Font = Enum.Font.Gotham
+flagEmptyLabel.Font = UITheme.Fonts.Regular
 flagEmptyLabel.Text = "No other players connected."
-flagEmptyLabel.TextColor3 = Color3.fromRGB(165, 175, 188)
+flagEmptyLabel.TextColor3 = UITheme.Colors.TextMuted
 flagEmptyLabel.TextSize = 14
 flagEmptyLabel.Visible = false
 flagEmptyLabel.Parent = flagMenuPanel
@@ -246,16 +240,16 @@ for i = 1, 9 do
 	rowBtn.Name = "Slot" .. tostring(i)
 	rowBtn.Position = UDim2.fromOffset(14, 62 + (i - 1) * 32)
 	rowBtn.Size = UDim2.new(1, -28, 0, 28)
-	rowBtn.BackgroundColor3 = Color3.fromRGB(28, 33, 42)
+	rowBtn.BackgroundColor3 = UITheme.Colors.BgRow
 	rowBtn.BorderSizePixel = 0
-	rowBtn.Font = Enum.Font.GothamBold
-	rowBtn.TextColor3 = Color3.fromRGB(238, 242, 248)
+	rowBtn.Font = UITheme.Fonts.Heading
+	rowBtn.TextColor3 = UITheme.Colors.TextPrimary
 	rowBtn.TextSize = 14
 	rowBtn.TextXAlignment = Enum.TextXAlignment.Left
 	rowBtn.Modal = true
 	rowBtn.Visible = false
 	rowBtn.Parent = flagMenuPanel
-	makeCorner(rowBtn, 6)
+	makeCorner(rowBtn, UITheme.Radii.Sm)
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft = UDim.new(0, 10)
 	pad.Parent = rowBtn
@@ -267,15 +261,15 @@ closeMenuButton.Name = "CloseButton"
 closeMenuButton.AnchorPoint = Vector2.new(0.5, 1)
 closeMenuButton.Position = UDim2.new(0.5, 0, 1, -12)
 closeMenuButton.Size = UDim2.new(1, -28, 0, 30)
-closeMenuButton.BackgroundColor3 = Color3.fromRGB(45, 51, 62)
+closeMenuButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
 closeMenuButton.BorderSizePixel = 0
-closeMenuButton.Font = Enum.Font.GothamBold
+closeMenuButton.Font = UITheme.Fonts.Heading
 closeMenuButton.Text = "CLOSE [ESC]"
-closeMenuButton.TextColor3 = Color3.fromRGB(235, 240, 247)
+closeMenuButton.TextColor3 = UITheme.Colors.TextPrimary
 closeMenuButton.TextSize = 14
 closeMenuButton.Modal = true
 closeMenuButton.Parent = flagMenuPanel
-makeCorner(closeMenuButton, 6)
+makeCorner(closeMenuButton, UITheme.Radii.Sm)
 
 -- Tribunal Banner & Verdict Panel
 local tribunalBanner = Instance.new("Frame")
@@ -283,21 +277,21 @@ tribunalBanner.Name = "TribunalBanner"
 tribunalBanner.AnchorPoint = Vector2.new(0.5, 0)
 tribunalBanner.Position = UDim2.new(0.5, 0, 0, 98)
 tribunalBanner.Size = UDim2.fromOffset(600, 92)
-tribunalBanner.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+tribunalBanner.BackgroundColor3 = UITheme.Colors.BgPrimary
 tribunalBanner.BackgroundTransparency = 0.08
 tribunalBanner.BorderSizePixel = 0
 tribunalBanner.Visible = false
 tribunalBanner.Parent = gui
-makeCorner(tribunalBanner, 10)
-local tribunalStroke = makeStroke(tribunalBanner, Color3.fromRGB(240, 188, 92), 2, 0.15)
+makeCorner(tribunalBanner, UITheme.Radii.Lg)
+local tribunalStroke = makeStroke(tribunalBanner, UITheme.Colors.AccentGold, 2, 0.15)
 
 local tribunalTitleLabel = Instance.new("TextLabel")
 tribunalTitleLabel.Name = "Title"
 tribunalTitleLabel.Position = UDim2.fromOffset(16, 8)
 tribunalTitleLabel.Size = UDim2.new(1, -32, 0, 34)
 tribunalTitleLabel.BackgroundTransparency = 1
-tribunalTitleLabel.Font = Enum.Font.GothamBold
-tribunalTitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+tribunalTitleLabel.Font = UITheme.Fonts.Heading
+tribunalTitleLabel.TextColor3 = UITheme.Colors.TextPrimary
 tribunalTitleLabel.TextSize = 21
 tribunalTitleLabel.Text = ""
 tribunalTitleLabel.Parent = tribunalBanner
@@ -307,8 +301,8 @@ tribunalSubLabel.Name = "Subtitle"
 tribunalSubLabel.Position = UDim2.fromOffset(16, 46)
 tribunalSubLabel.Size = UDim2.new(1, -32, 0, 36)
 tribunalSubLabel.BackgroundTransparency = 1
-tribunalSubLabel.Font = Enum.Font.GothamBold
-tribunalSubLabel.TextColor3 = Color3.fromRGB(215, 224, 236)
+tribunalSubLabel.Font = UITheme.Fonts.Heading
+tribunalSubLabel.TextColor3 = UITheme.Colors.TextSecondary
 tribunalSubLabel.TextSize = 17
 tribunalSubLabel.Text = ""
 tribunalSubLabel.Parent = tribunalBanner
@@ -319,13 +313,13 @@ replayControls.Name = "ReplayControls"
 replayControls.AnchorPoint = Vector2.new(0.5, 0)
 replayControls.Position = UDim2.new(0.5, 0, 0, 198)
 replayControls.Size = UDim2.fromOffset(396, 40)
-replayControls.BackgroundColor3 = Color3.fromRGB(16, 20, 26)
+replayControls.BackgroundColor3 = UITheme.Colors.BgPrimary
 replayControls.BackgroundTransparency = 0.1
 replayControls.BorderSizePixel = 0
 replayControls.Visible = false
 replayControls.Parent = gui
-makeCorner(replayControls, 8)
-makeStroke(replayControls, Color3.fromRGB(76, 92, 114), 1.5, 0.25)
+makeCorner(replayControls, UITheme.Radii.Md)
+makeStroke(replayControls, UITheme.Colors.Border, 1.5, 0.25)
 
 local replayControlsLayout = Instance.new("UIListLayout")
 replayControlsLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -337,30 +331,30 @@ replayControlsLayout.Parent = replayControls
 local slowMoButton = Instance.new("TextButton")
 slowMoButton.Name = "SlowMoButton"
 slowMoButton.Size = UDim2.fromOffset(186, 28)
-slowMoButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
+slowMoButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
 slowMoButton.BorderSizePixel = 0
-slowMoButton.Font = Enum.Font.GothamBold
+slowMoButton.Font = UITheme.Fonts.Heading
 slowMoButton.Text = "[1] SLOW-MO 0.5x"
-slowMoButton.TextColor3 = Color3.fromRGB(220, 230, 242)
+slowMoButton.TextColor3 = UITheme.Colors.TextSecondary
 slowMoButton.TextSize = 13
 slowMoButton.AutoButtonColor = true
 slowMoButton.Parent = replayControls
-makeCorner(slowMoButton, 6)
-local slowMoStroke = makeStroke(slowMoButton, Color3.fromRGB(90, 108, 132), 1.5, 0.3)
+makeCorner(slowMoButton, UITheme.Radii.Sm)
+local slowMoStroke = makeStroke(slowMoButton, UITheme.Colors.Border, 1.5, 0.3)
 
 local xrayButton = Instance.new("TextButton")
 xrayButton.Name = "XRayButton"
 xrayButton.Size = UDim2.fromOffset(172, 28)
-xrayButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
+xrayButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
 xrayButton.BorderSizePixel = 0
-xrayButton.Font = Enum.Font.GothamBold
+xrayButton.Font = UITheme.Fonts.Heading
 xrayButton.Text = "[2] X-RAY"
-xrayButton.TextColor3 = Color3.fromRGB(220, 230, 242)
+xrayButton.TextColor3 = UITheme.Colors.TextSecondary
 xrayButton.TextSize = 13
 xrayButton.AutoButtonColor = true
 xrayButton.Parent = replayControls
-makeCorner(xrayButton, 6)
-local xrayStroke = makeStroke(xrayButton, Color3.fromRGB(90, 108, 132), 1.5, 0.3)
+makeCorner(xrayButton, UITheme.Radii.Sm)
+local xrayStroke = makeStroke(xrayButton, UITheme.Colors.Border, 1.5, 0.3)
 
 gui.Parent = playerGui
 
@@ -428,7 +422,7 @@ local function showToast(message: string, isPositive: boolean)
 	toastGeneration += 1
 	local generation = toastGeneration
 	toastLabel.Text = message
-	toastStroke.Color = if isPositive then Color3.fromRGB(108, 232, 148) else Color3.fromRGB(240, 102, 102)
+	toastStroke.Color = if isPositive then UITheme.Colors.AccentGreen else UITheme.Colors.AccentRed
 	toastBanner.Visible = true
 	task.delay(2.5, function()
 		if toastGeneration == generation then
@@ -473,8 +467,8 @@ local function refreshFlagMenuList()
 			btn.Text = if alreadyFlagged
 				then string.format("[%d] %s  [FLAGGED]", i, target.Name)
 				else string.format("[%d] %s", i, target.Name)
-			btn.BackgroundColor3 = if alreadyFlagged then Color3.fromRGB(58, 30, 34) else Color3.fromRGB(28, 33, 42)
-			btn.TextColor3 = if alreadyFlagged then Color3.fromRGB(255, 165, 165) else Color3.fromRGB(238, 242, 248)
+			btn.BackgroundColor3 = if alreadyFlagged then Color3.fromRGB(58, 30, 34) else UITheme.Colors.BgRow
+			btn.TextColor3 = if alreadyFlagged then Color3.fromRGB(255, 165, 165) else UITheme.Colors.TextPrimary
 			btn.Visible = true
 		else
 			btn.Visible = false
@@ -1002,9 +996,9 @@ local function refreshReplayControlsUI()
 		slowMoStroke.Color = Color3.fromRGB(255, 186, 74)
 		slowMoStroke.Transparency = 0.05
 	else
-		slowMoButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
-		slowMoButton.TextColor3 = Color3.fromRGB(220, 230, 242)
-		slowMoStroke.Color = Color3.fromRGB(90, 108, 132)
+		slowMoButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
+		slowMoButton.TextColor3 = UITheme.Colors.TextSecondary
+		slowMoStroke.Color = UITheme.Colors.Border
 		slowMoStroke.Transparency = 0.3
 	end
 
@@ -1014,9 +1008,9 @@ local function refreshReplayControlsUI()
 		xrayStroke.Color = Color3.fromRGB(0, 215, 255)
 		xrayStroke.Transparency = 0.05
 	else
-		xrayButton.BackgroundColor3 = Color3.fromRGB(30, 36, 46)
-		xrayButton.TextColor3 = Color3.fromRGB(220, 230, 242)
-		xrayStroke.Color = Color3.fromRGB(90, 108, 132)
+		xrayButton.BackgroundColor3 = UITheme.Colors.ButtonDefault
+		xrayButton.TextColor3 = UITheme.Colors.TextSecondary
+		xrayStroke.Color = UITheme.Colors.Border
 		xrayStroke.Transparency = 0.3
 	end
 
@@ -1399,6 +1393,7 @@ tribunalEventRemote.OnClientEvent:Connect(function(payload: TribunalPayload)
 		tribunalBanner.Visible = true
 
 		if payload.votedBan == true then
+			AudioHelper.Play("ban_slam")
 			local effectId = if typeof(payload.banEffectId) == "string"
 				then payload.banEffectId
 				else CosmeticsConfig.DefaultIds.banEffect

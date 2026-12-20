@@ -3,6 +3,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local roundState = ReplicatedStorage:WaitForChild("RoundState")
@@ -32,17 +34,9 @@ type AwardCardWidgets = {
 	accent: Color3,
 }
 
-local bgColor = Color3.fromRGB(18, 21, 27)
-local cardColor = Color3.fromRGB(24, 29, 38)
-local headerRowColor = Color3.fromRGB(28, 34, 46)
-local borderColor = Color3.fromRGB(62, 74, 92)
-local textPrimary = Color3.fromRGB(235, 240, 247)
-local textMuted = Color3.fromRGB(145, 158, 175)
-local accentGold = Color3.fromRGB(255, 206, 107)
-local accentPurple = Color3.fromRGB(192, 132, 252)
-local accentCyan = Color3.fromRGB(96, 211, 255)
-local accentGreen = Color3.fromRGB(116, 255, 166)
-local selfRowBg = Color3.fromRGB(30, 39, 52)
+local Colors = UITheme.Colors
+local Fonts = UITheme.Fonts
+local Radii = UITheme.Radii
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MatchSummaryHUD"
@@ -55,7 +49,7 @@ panel.Name = "MatchSummaryPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.Size = UDim2.new(0.92, 0, 0, 440)
-panel.BackgroundColor3 = bgColor
+panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.04
 panel.BorderSizePixel = 0
 panel.Parent = gui
@@ -64,14 +58,8 @@ local sizeConstraint = Instance.new("UISizeConstraint")
 sizeConstraint.MaxSize = Vector2.new(640, 440)
 sizeConstraint.Parent = panel
 
-local panelCorner = Instance.new("UICorner")
-panelCorner.CornerRadius = UDim.new(0, 10)
-panelCorner.Parent = panel
-
-local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = borderColor
-panelStroke.Thickness = 1.5
-panelStroke.Parent = panel
+UITheme.ApplyCorner(panel, Radii.Lg)
+UITheme.ApplyStroke(panel, Colors.Border, 1.5)
 
 local function makeLabel(
 	parent: Instance,
@@ -95,7 +83,7 @@ local function makeLabel(
 end
 
 local titleLabel =
-	makeLabel(panel, "Title", "MATCH 1 COMPLETE", Enum.Font.GothamBold, 22, textPrimary, Enum.TextXAlignment.Center)
+	makeLabel(panel, "Title", "MATCH 1 COMPLETE", Fonts.Heading, 22, Colors.TextPrimary, Enum.TextXAlignment.Center)
 titleLabel.Position = UDim2.fromOffset(16, 14)
 titleLabel.Size = UDim2.new(1, -32, 0, 26)
 
@@ -103,9 +91,9 @@ local earningsLabel = makeLabel(
 	panel,
 	"Earnings",
 	"EARNINGS BANKED: +0 LOBBY PTS",
-	Enum.Font.GothamBold,
+	Fonts.Heading,
 	13,
-	accentGreen,
+	Colors.AccentGreen,
 	Enum.TextXAlignment.Center
 )
 earningsLabel.Position = UDim2.fromOffset(16, 42)
@@ -123,19 +111,12 @@ local function createAwardCard(index: number, title: string, accent: Color3): Aw
 	card.Name = "AwardCard" .. tostring(index)
 	card.Position = UDim2.new((index - 1) / 3, (index - 1) * 3, 0, 0)
 	card.Size = UDim2.new(1 / 3, -6, 1, 0)
-	card.BackgroundColor3 = cardColor
+	card.BackgroundColor3 = Colors.BgRow
 	card.BorderSizePixel = 0
 	card.Parent = awardsContainer
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = card
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = borderColor
-	stroke.Thickness = 1
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = card
+	UITheme.ApplyCorner(card, Radii.Md)
+	local stroke = UITheme.ApplyStroke(card, Colors.Border, 1)
 
 	local bar = Instance.new("Frame")
 	bar.Name = "AccentBar"
@@ -145,21 +126,19 @@ local function createAwardCard(index: number, title: string, accent: Color3): Aw
 	bar.BorderSizePixel = 0
 	bar.Parent = card
 
-	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(0, 4)
-	barCorner.Parent = bar
+	UITheme.ApplyCorner(bar, 4)
 
-	local cardTitle = makeLabel(card, "AwardTitle", title, Enum.Font.GothamBold, 11, accent, Enum.TextXAlignment.Center)
+	local cardTitle = makeLabel(card, "AwardTitle", title, Fonts.Heading, 11, accent, Enum.TextXAlignment.Center)
 	cardTitle.Position = UDim2.fromOffset(8, 14)
 	cardTitle.Size = UDim2.new(1, -16, 0, 18)
 
 	local nameLabel =
-		makeLabel(card, "WinnerName", "NONE", Enum.Font.GothamBold, 15, textMuted, Enum.TextXAlignment.Center)
+		makeLabel(card, "WinnerName", "NONE", Fonts.Heading, 15, Colors.TextMuted, Enum.TextXAlignment.Center)
 	nameLabel.Position = UDim2.fromOffset(8, 40)
 	nameLabel.Size = UDim2.new(1, -16, 0, 24)
 	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local statLabel = makeLabel(card, "Stat", "--", Enum.Font.GothamMedium, 12, textMuted, Enum.TextXAlignment.Center)
+	local statLabel = makeLabel(card, "Stat", "--", Fonts.Body, 12, Colors.TextMuted, Enum.TextXAlignment.Center)
 	statLabel.Position = UDim2.fromOffset(8, 68)
 	statLabel.Size = UDim2.new(1, -16, 0, 20)
 
@@ -172,21 +151,19 @@ local function createAwardCard(index: number, title: string, accent: Color3): Aw
 	}
 end
 
-local topFraggerCard = createAwardCard(1, "TOP FRAGGER", accentGold)
-local gaslighterCard = createAwardCard(2, "MASTER GASLIGHTER", accentPurple)
-local detectiveCard = createAwardCard(3, "TOP DETECTIVE", accentCyan)
+local topFraggerCard = createAwardCard(1, "TOP FRAGGER", Colors.AccentGold)
+local gaslighterCard = createAwardCard(2, "MASTER GASLIGHTER", Colors.AccentPurple)
+local detectiveCard = createAwardCard(3, "TOP DETECTIVE", Colors.AccentBlue)
 
 local standingsHeader = Instance.new("Frame")
 standingsHeader.Name = "StandingsHeader"
 standingsHeader.Position = UDim2.fromOffset(16, 188)
 standingsHeader.Size = UDim2.new(1, -32, 0, 26)
-standingsHeader.BackgroundColor3 = headerRowColor
+standingsHeader.BackgroundColor3 = Colors.BgElevated
 standingsHeader.BorderSizePixel = 0
 standingsHeader.Parent = panel
 
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 6)
-headerCorner.Parent = standingsHeader
+UITheme.ApplyCorner(standingsHeader, Radii.Sm)
 
 type ColumnDef = {
 	name: string,
@@ -205,7 +182,7 @@ local columns: { ColumnDef } = {
 }
 
 for _, col in columns do
-	local colLabel = makeLabel(standingsHeader, col.name, col.name, Enum.Font.GothamBold, 11, textMuted, col.align)
+	local colLabel = makeLabel(standingsHeader, col.name, col.name, Fonts.Heading, 11, Colors.TextMuted, col.align)
 	colLabel.Position = UDim2.fromScale(col.xScale, 0)
 	colLabel.Size = UDim2.fromScale(col.wScale, 1)
 end
@@ -217,8 +194,8 @@ standingsScroll.Size = UDim2.new(1, -32, 0, 204)
 standingsScroll.BackgroundTransparency = 1
 standingsScroll.BorderSizePixel = 0
 standingsScroll.ScrollBarThickness = 4
-standingsScroll.ScrollBarImageColor3 = borderColor
-standingsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+standingsScroll.ScrollBarImageColor3 = Colors.Border
+standingsScroll.CanvasSize = UDim2.fromOffset(0, 0)
 standingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 standingsScroll.Parent = panel
 
@@ -277,17 +254,17 @@ end
 
 local function applyAwardCard(card: AwardCardWidgets, award: AwardEntry?, singular: string, plural: string)
 	if award == nil then
-		card.stroke.Color = borderColor
+		card.stroke.Color = Colors.Border
 		card.nameLabel.Text = "NONE"
-		card.nameLabel.TextColor3 = textMuted
+		card.nameLabel.TextColor3 = Colors.TextMuted
 		card.statLabel.Text = "--"
-		card.statLabel.TextColor3 = textMuted
+		card.statLabel.TextColor3 = Colors.TextMuted
 		return
 	end
 
 	card.stroke.Color = card.accent
 	card.nameLabel.Text = award.name
-	card.nameLabel.TextColor3 = textPrimary
+	card.nameLabel.TextColor3 = Colors.TextPrimary
 	card.statLabel.Text = string.format("%d %s", award.value, if award.value == 1 then singular else plural)
 	card.statLabel.TextColor3 = card.accent
 end
@@ -308,20 +285,14 @@ local function populateStandings(standings: { StandingEntry })
 		row.Name = "StandingRow" .. tostring(rank)
 		row.LayoutOrder = rank
 		row.Size = UDim2.new(1, -6, 0, 30)
-		row.BackgroundColor3 = if isLocal then selfRowBg else cardColor
+		row.BackgroundColor3 = if isLocal then Colors.TabActiveBg else Colors.BgRow
 		row.BorderSizePixel = 0
 		row.Parent = standingsScroll
 
-		local rowCorner = Instance.new("UICorner")
-		rowCorner.CornerRadius = UDim.new(0, 6)
-		rowCorner.Parent = row
+		UITheme.ApplyCorner(row, Radii.Sm)
 
 		if isLocal then
-			local rowStroke = Instance.new("UIStroke")
-			rowStroke.Color = accentGold
-			rowStroke.Thickness = 1
-			rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			rowStroke.Parent = row
+			UITheme.ApplyStroke(row, Colors.AccentGold, 1)
 		end
 
 		local values: { string } = {
@@ -334,20 +305,20 @@ local function populateStandings(standings: { StandingEntry })
 		}
 
 		for colIndex, col in columns do
-			local textColor = textPrimary
+			local textColor = Colors.TextPrimary
 			if (colIndex == 1 and rank == 1) or (colIndex == 2 and isLocal) then
-				textColor = accentGold
+				textColor = Colors.AccentGold
 			elseif colIndex == 6 then
-				textColor = accentGreen
+				textColor = Colors.AccentGreen
 			elseif colIndex == 4 then
-				textColor = textMuted
+				textColor = Colors.TextMuted
 			end
 
 			local cell = makeLabel(
 				row,
 				col.name,
 				values[colIndex],
-				if colIndex <= 2 or colIndex == 6 then Enum.Font.GothamBold else Enum.Font.GothamMedium,
+				if colIndex <= 2 or colIndex == 6 then Fonts.Heading else Fonts.Body,
 				12,
 				textColor,
 				col.align

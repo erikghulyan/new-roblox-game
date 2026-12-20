@@ -1,6 +1,5 @@
 --!strict
 
-local ContentProvider = game:GetService("ContentProvider")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,6 +10,9 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.WeaponConfig)
 local GameConfig = require(ReplicatedStorage.Shared.Config)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
+local ViewmodelController = require(script.Parent.ViewmodelController)
 type WeaponSpec = Config.WeaponSpec
 
 local player = Players.LocalPlayer
@@ -28,6 +30,9 @@ local BASE_CROSSHAIR_GAP_PX = 6
 local MAX_CROSSHAIR_GAP_PX = 34
 local CROSSHAIR_HALF_LENGTH_PX = 4
 local MAX_PITCH_RAD = math.rad(80)
+local DEFAULT_CAMERA_FOV = 75
+local MIN_CAMERA_FOV = 70
+local MAX_CAMERA_FOV = 100
 
 local function getCurrentWeapon(): WeaponSpec
 	local weaponId = player:GetAttribute("EquippedWeaponId")
@@ -40,6 +45,24 @@ local function getCurrentWeapon(): WeaponSpec
 	return Config.ById[Config.DefaultWeaponId]
 end
 
+local function getViewmodelWeaponKey(weapon: WeaponSpec): string
+	local punishment = player:GetAttribute("ActivePunishment")
+	if punishment == "banCage" then
+		return "tomato"
+	elseif punishment == "exposedNerf" then
+		return "foam"
+	end
+	return weapon.id
+end
+
+local function getBaseCameraFov(): number
+	local raw = player:GetAttribute("SettingCameraFov")
+	if typeof(raw) == "number" and raw == raw and math.abs(raw) < math.huge then
+		return math.clamp(raw, MIN_CAMERA_FOV, MAX_CAMERA_FOV)
+	end
+	return DEFAULT_CAMERA_FOV
+end
+
 local function isFiniteVector(vec: Vector3): boolean
 	return vec.X == vec.X
 		and vec.Y == vec.Y
@@ -49,29 +72,8 @@ local function isFiniteVector(vec: Vector3): boolean
 		and math.abs(vec.Z) < math.huge
 end
 
--- Headshot ding audio via modern Audio API
-local headshotAudio = Instance.new("AudioPlayer")
-headshotAudio.Name = "HeadshotDingPlayer"
-headshotAudio.Asset = Config.HeadshotDingAssetId
-headshotAudio.PlaybackSpeed = Config.HeadshotDingPlaybackSpeed
-headshotAudio.Volume = 0.85
-headshotAudio.Looping = false
-headshotAudio.Parent = player
-
-local audioOutput = Instance.new("AudioDeviceOutput")
-audioOutput.Name = "HeadshotDingOutput"
-audioOutput.Player = player
-audioOutput.Parent = player
-
-local audioWire = Instance.new("Wire")
-audioWire.Name = "HeadshotDingWire"
-audioWire.SourceInstance = headshotAudio
-audioWire.TargetInstance = audioOutput
-audioWire.Parent = player
-
-task.spawn(function()
-	pcall(ContentProvider.PreloadAsync, ContentProvider, { headshotAudio })
-end)
+-- Preload modern Audio API SFX presets
+AudioHelper.Preload()
 
 -- Combat HUD
 local gui = Instance.new("ScreenGui")
@@ -117,7 +119,7 @@ marker.AnchorPoint = Vector2.new(0.5, 0.5)
 marker.Position = UDim2.fromScale(0.5, 0.5)
 marker.Size = UDim2.fromOffset(48, 48)
 marker.BackgroundTransparency = 1
-marker.Font = Enum.Font.GothamBold
+marker.Font = UITheme.Fonts.Heading
 marker.Text = "×"
 marker.TextSize = 37
 marker.TextStrokeTransparency = 0.25
@@ -129,13 +131,12 @@ panel.Name = "AmmoPanel"
 panel.AnchorPoint = Vector2.new(1, 1)
 panel.Position = UDim2.new(1, -24, 1, -24)
 panel.Size = UDim2.fromOffset(208, 100)
-panel.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+panel.BackgroundColor3 = UITheme.Colors.BgPrimary
 panel.BackgroundTransparency = 0.12
 panel.BorderSizePixel = 0
 panel.Parent = gui
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 8)
-corner.Parent = panel
+UITheme.ApplyCorner(panel, UITheme.Radii.Md)
+UITheme.ApplyStroke(panel, UITheme.Colors.Border, 1, 0.2)
 
 local function label(name: string, value: string, size: number, y: number, height: number): TextLabel
 	local item = Instance.new("TextLabel")
@@ -144,8 +145,8 @@ local function label(name: string, value: string, size: number, y: number, heigh
 	item.BackgroundTransparency = 1
 	item.Position = UDim2.fromOffset(14, y)
 	item.Size = UDim2.new(1, -28, 0, height)
-	item.Font = Enum.Font.GothamBold
-	item.TextColor3 = Color3.fromRGB(235, 240, 247)
+	item.Font = UITheme.Fonts.Heading
+	item.TextColor3 = UITheme.Colors.TextPrimary
 	item.TextSize = size
 	item.TextXAlignment = Enum.TextXAlignment.Left
 	item.Parent = panel
@@ -153,7 +154,7 @@ local function label(name: string, value: string, size: number, y: number, heigh
 end
 
 local weaponLabel = label("WeaponName", Config.DisplayName, 15, 8, 22)
-weaponLabel.TextColor3 = Color3.fromRGB(168, 184, 201)
+weaponLabel.TextColor3 = UITheme.Colors.TextSecondary
 local ammoLabel = label("Ammo", "", 32, 29, 41)
 local reloadLabel = label("Reload", "", 13, 72, 20)
 
@@ -161,11 +162,11 @@ local function updateAmmo()
 	local punishment = player:GetAttribute("ActivePunishment")
 	if punishment == "banCage" then
 		weaponLabel.Text = "TOMATO LAUNCHER"
-		weaponLabel.TextColor3 = Color3.fromRGB(255, 118, 96)
+		weaponLabel.TextColor3 = UITheme.Colors.AccentRed
 		ammoLabel.Text = "INF"
-		ammoLabel.TextColor3 = Color3.fromRGB(255, 224, 214)
+		ammoLabel.TextColor3 = UITheme.Colors.TextPrimary
 		reloadLabel.Text = "BANNED  •  LMB TOSS"
-		reloadLabel.TextColor3 = Color3.fromRGB(255, 132, 92)
+		reloadLabel.TextColor3 = UITheme.Colors.AccentRed
 		return
 	end
 
@@ -177,25 +178,23 @@ local function updateAmmo()
 	local magSize = if typeof(magSizeAttr) == "number" then magSizeAttr else weapon.magSize
 
 	ammoLabel.Text = string.format("%02d / %02d", count, magSize)
-	ammoLabel.TextColor3 = Color3.fromRGB(235, 240, 247)
+	ammoLabel.TextColor3 = UITheme.Colors.TextPrimary
 
 	if punishment == "exposedNerf" then
 		weaponLabel.Text = "Foam Pistol (EXPOSED)"
-		weaponLabel.TextColor3 = Color3.fromRGB(255, 168, 76)
+		weaponLabel.TextColor3 = UITheme.Colors.AccentOrange
 		reloadLabel.Text = if reloading
 			then "RELOADING..."
 			elseif count == 0 then "R  RELOAD REQUIRED"
 			else "EXPOSED  •  R  RELOAD"
-		reloadLabel.TextColor3 = Color3.fromRGB(255, 168, 76)
+		reloadLabel.TextColor3 = UITheme.Colors.AccentOrange
 		return
 	end
 
 	weaponLabel.Text = weapon.displayName
-	weaponLabel.TextColor3 = Color3.fromRGB(168, 184, 201)
+	weaponLabel.TextColor3 = UITheme.Colors.TextSecondary
 	reloadLabel.Text = if reloading then "RELOADING..." elseif count == 0 then "R  RELOAD REQUIRED" else "R  RELOAD"
-	reloadLabel.TextColor3 = if reloading or count == 0
-		then Color3.fromRGB(255, 188, 95)
-		else Color3.fromRGB(168, 184, 201)
+	reloadLabel.TextColor3 = if reloading or count == 0 then UITheme.Colors.AccentGold else UITheme.Colors.TextSecondary
 end
 
 -- Top-Right Kill Feed HUD
@@ -274,7 +273,7 @@ local function pushKillFeedEntry(killerName: string, victimName: string, weaponI
 	entryFrame.LayoutOrder = killFeedOrder
 	entryFrame.AutomaticSize = Enum.AutomaticSize.X
 	entryFrame.Size = UDim2.fromOffset(0, 28)
-	entryFrame.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
+	entryFrame.BackgroundColor3 = UITheme.Colors.BgPrimary
 	entryFrame.BackgroundTransparency = 0.14
 	entryFrame.BorderSizePixel = 0
 	entryFrame.Parent = killFeedContainer
@@ -283,16 +282,9 @@ local function pushKillFeedEntry(killerName: string, victimName: string, weaponI
 	sizeConstraint.MaxSize = Vector2.new(260, 28)
 	sizeConstraint.Parent = entryFrame
 
-	local entryCorner = Instance.new("UICorner")
-	entryCorner.CornerRadius = UDim.new(0, 6)
-	entryCorner.Parent = entryFrame
-
-	local entryStroke = Instance.new("UIStroke")
-	entryStroke.Color = if headshot then Color3.fromRGB(255, 209, 109) else Color3.fromRGB(64, 74, 88)
-	entryStroke.Thickness = 1
-	entryStroke.Transparency = 0.35
-	entryStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	entryStroke.Parent = entryFrame
+	UITheme.ApplyCorner(entryFrame, UITheme.Radii.Sm)
+	local entryStroke =
+		UITheme.ApplyStroke(entryFrame, if headshot then UITheme.Colors.AccentGold else UITheme.Colors.Border, 1, 0.3)
 
 	local entryPadding = Instance.new("UIPadding")
 	entryPadding.PaddingLeft = UDim.new(0, 10)
@@ -304,19 +296,26 @@ local function pushKillFeedEntry(killerName: string, victimName: string, weaponI
 	entryLabel.AutomaticSize = Enum.AutomaticSize.X
 	entryLabel.Size = UDim2.fromOffset(0, 28)
 	entryLabel.BackgroundTransparency = 1
-	entryLabel.Font = Enum.Font.GothamBold
+	entryLabel.Font = UITheme.Fonts.Heading
 	entryLabel.TextSize = 12
 	entryLabel.RichText = true
 	entryLabel.TextXAlignment = Enum.TextXAlignment.Right
 	entryLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local killerColor = if killerName == player.Name then "#7CC8FF" else "#EFF5FD"
-	local victimColor = if victimName == player.Name then "#FF6E6E" else "#FFB4B4"
-	local hsMarkup = if headshot then '<font color="#FFD16D"> [HS]</font>' else ""
+	local primaryHex = UITheme.Colors.TextPrimary:ToHex()
+	local secondaryHex = UITheme.Colors.TextSecondary:ToHex()
+	local goldHex = UITheme.Colors.AccentGold:ToHex()
+	local redHex = UITheme.Colors.AccentRed:ToHex()
+	local killerColor = if killerName == player.Name
+		then "#" .. UITheme.Colors.AccentBlue:ToHex()
+		else "#" .. primaryHex
+	local victimColor = if victimName == player.Name then "#" .. redHex else "#FFB4B4"
+	local hsMarkup = if headshot then string.format('<font color="#%s"> [HS]</font>', goldHex) else ""
 	entryLabel.Text = string.format(
-		'<font color="%s">%s</font>  <font color="#A8B8C9">[%s]</font>%s  <font color="%s">%s</font>',
+		'<font color="%s">%s</font>  <font color="#%s">[%s]</font>%s  <font color="%s">%s</font>',
 		killerColor,
 		escapeRichText(killerName),
+		secondaryHex,
 		escapeRichText(weaponName),
 		hsMarkup,
 		victimColor,
@@ -394,6 +393,8 @@ local function shoot()
 		if camera and now >= nextShot then
 			nextShot = now + GameConfig.TomatoCooldown
 			fireTomato:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
+			AudioHelper.Play("shot_tomato")
+			ViewmodelController.TriggerFireKick("tomato")
 		end
 		return
 	end
@@ -406,6 +407,13 @@ local function shoot()
 	if camera and now >= nextShot then
 		nextShot = now + weapon.fireRate + 0.015
 		fire:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
+		local vmKey = getViewmodelWeaponKey(weapon)
+		if punishment == "exposedNerf" then
+			AudioHelper.Play("shot_foam")
+		else
+			AudioHelper.Play("shot_" .. weapon.id)
+		end
+		ViewmodelController.TriggerFireKick(vmKey)
 		targetRecoilRad = math.min(math.rad(weapon.maxRecoilDeg), targetRecoilRad + math.rad(weapon.recoilKickDeg))
 		lastRecoilShotTime = now
 	end
@@ -496,9 +504,9 @@ hitmarker.OnClientEvent:Connect(function(headshot: unknown, eliminated: unknown,
 	markerGeneration += 1
 	local generation = markerGeneration
 	marker.TextColor3 = if isEliminated
-		then Color3.fromRGB(255, 95, 95)
-		elseif isHeadshot then Color3.fromRGB(255, 209, 109)
-		else Color3.new(1, 1, 1)
+		then UITheme.Colors.AccentRed
+		elseif isHeadshot then UITheme.Colors.AccentGold
+		else UITheme.Colors.TextPrimary
 	marker.Visible = true
 	task.delay(0.18, function()
 		if markerGeneration == generation then
@@ -506,9 +514,9 @@ hitmarker.OnClientEvent:Connect(function(headshot: unknown, eliminated: unknown,
 		end
 	end)
 
-	if isHeadshot and headshotAudio.IsReady then
-		headshotAudio.TimePosition = 0
-		headshotAudio:Play()
+	ViewmodelController.TriggerHitPunch(isHeadshot)
+	if isHeadshot then
+		AudioHelper.Play("headshot")
 	end
 
 	if typeof(damage) == "number" and typeof(hitPosition) == "Vector3" then
@@ -561,18 +569,23 @@ killFeedEvent.OnClientEvent:Connect(function(entry: unknown)
 	pushKillFeedEntry(killerName, victimName, weaponId, headshot)
 end)
 
--- Delta vertical recoil, recovery & dynamic crosshair bloom
+-- Delta vertical recoil, recovery, viewmodel, FOV punch & dynamic crosshair bloom
+local wasApplyingFov = false
+
 local function onRenderStep(dt: number)
 	local weapon = getCurrentWeapon()
 	local inFirefight = roundState:GetAttribute("Phase") == "Firefight"
 	local killcamActive = player:GetAttribute("KillcamActive") == true
+	local flagMenuOpen = player:GetAttribute("FlagMenuOpen") == true
+	local isReloading = player:GetAttribute("WeaponReloading") == true
 	local camera = Workspace.CurrentCamera
+	local alive = isAlive()
 
 	if
 		combat
 		and inFirefight
 		and not killcamActive
-		and isAlive()
+		and alive
 		and camera
 		and camera.CameraType == Enum.CameraType.Custom
 	then
@@ -598,14 +611,15 @@ local function onRenderStep(dt: number)
 		resetRecoil()
 	end
 
-	-- Dynamic crosshair bloom
+	-- Character movement speed (shared between crosshair bloom & viewmodel bob)
+	local horizontalSpeed = 0
 	local spreadDeg = weapon.baseSpreadDeg + math.deg(targetRecoilRad) * 0.6
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if root and root:IsA("BasePart") and humanoid and humanoid.Health > 0 then
 		local vel = root.AssemblyLinearVelocity
-		local horizontalSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		horizontalSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 		local moveFactor =
 			math.clamp((horizontalSpeed - Config.MoveSpeedThreshold) / Config.MoveSpeedReference, 0, 1.25)
 		local humState = humanoid:GetState()
@@ -615,6 +629,28 @@ local function onRenderStep(dt: number)
 		spreadDeg += weapon.moveSpreadDeg * moveFactor + (if isAirborne then weapon.airSpreadDeg else 0)
 	end
 
+	-- First-person viewmodel & zero-drift FOV punch
+	local vmWeaponKey = getViewmodelWeaponKey(weapon)
+	local vmVisible = inFirefight
+		and not killcamActive
+		and not flagMenuOpen
+		and alive
+		and camera ~= nil
+		and camera.CameraType == Enum.CameraType.Custom
+	ViewmodelController.Update(dt, camera, vmVisible, vmWeaponKey, horizontalSpeed, isReloading)
+
+	local baseFov = getBaseCameraFov()
+	if inFirefight and not killcamActive and camera and camera.CameraType == Enum.CameraType.Custom then
+		camera.FieldOfView = baseFov + ViewmodelController.GetFovPunch()
+		wasApplyingFov = true
+	elseif wasApplyingFov then
+		if camera and camera.CameraType == Enum.CameraType.Custom then
+			camera.FieldOfView = baseFov
+		end
+		wasApplyingFov = false
+	end
+
+	-- Dynamic crosshair bloom
 	local targetBloomPx = math.clamp(spreadDeg * 2.2, 0, MAX_CROSSHAIR_GAP_PX - BASE_CROSSHAIR_GAP_PX)
 	currentBloomPx += (targetBloomPx - currentBloomPx) * math.min(1, 18 * dt)
 
@@ -646,11 +682,13 @@ local function updateState()
 
 	if not inFirefight then
 		clearKillFeed()
+		ViewmodelController.Destroy()
 	end
 
 	if killcamActive then
 		markerGeneration += 1
 		marker.Visible = false
+		ViewmodelController.Destroy()
 	end
 
 	local camera = Workspace.CurrentCamera
@@ -678,6 +716,7 @@ local function updateState()
 		UserInputService.MouseIconEnabled = true
 		if camera and not tribunalReplayActive then
 			camera.CameraType = Enum.CameraType.Custom
+			camera.FieldOfView = getBaseCameraFov()
 			local character = player.Character
 			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 			if humanoid then

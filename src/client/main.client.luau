@@ -3,6 +3,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
+
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 local roundState = ReplicatedStorage:WaitForChild("RoundState")
 
@@ -15,22 +17,21 @@ panel.Name = "RoundPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0)
 panel.Position = UDim2.new(0.5, 0, 0, 12)
 panel.Size = UDim2.fromOffset(220, 94)
-panel.BackgroundColor3 = Color3.fromRGB(18, 21, 27)
-panel.BackgroundTransparency = 0.12
+panel.BackgroundColor3 = UITheme.Colors.BgPrimary
+panel.BackgroundTransparency = 0.1
 panel.BorderSizePixel = 0
 panel.Parent = gui
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 8)
-corner.Parent = panel
+UITheme.ApplyCorner(panel, UITheme.Radii.Md)
+UITheme.ApplyStroke(panel, UITheme.Colors.Border, 1, 0.15)
 
 local phaseLabel = Instance.new("TextLabel")
 phaseLabel.Name = "Phase"
 phaseLabel.Size = UDim2.new(1, 0, 0, 26)
 phaseLabel.Position = UDim2.fromOffset(0, 4)
 phaseLabel.BackgroundTransparency = 1
-phaseLabel.Font = Enum.Font.GothamBold
-phaseLabel.TextColor3 = Color3.fromRGB(218, 224, 234)
+phaseLabel.Font = UITheme.Fonts.Heading
+phaseLabel.TextColor3 = UITheme.Colors.AccentGold
 phaseLabel.TextSize = 16
 phaseLabel.Parent = panel
 
@@ -39,8 +40,8 @@ timerLabel.Name = "Countdown"
 timerLabel.Size = UDim2.new(1, 0, 0, 38)
 timerLabel.Position = UDim2.fromOffset(0, 28)
 timerLabel.BackgroundTransparency = 1
-timerLabel.Font = Enum.Font.GothamBold
-timerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+timerLabel.Font = UITheme.Fonts.Heading
+timerLabel.TextColor3 = UITheme.Colors.TextPrimary
 timerLabel.TextSize = 30
 timerLabel.Parent = panel
 
@@ -49,8 +50,8 @@ roundLabel.Name = "RoundNumber"
 roundLabel.Size = UDim2.new(1, 0, 0, 20)
 roundLabel.Position = UDim2.fromOffset(0, 68)
 roundLabel.BackgroundTransparency = 1
-roundLabel.Font = Enum.Font.GothamMedium
-roundLabel.TextColor3 = Color3.fromRGB(145, 158, 175)
+roundLabel.Font = UITheme.Fonts.Body
+roundLabel.TextColor3 = UITheme.Colors.TextSecondary
 roundLabel.TextSize = 12
 roundLabel.Parent = panel
 

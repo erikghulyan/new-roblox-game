@@ -4,7 +4,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 type CosmeticCategory = CosmeticsConfig.CosmeticCategory
 type CosmeticCatalogEntry = CosmeticsConfig.CosmeticCatalogEntry
 type CosmeticsSnapshot = CosmeticsConfig.CosmeticsSnapshot
@@ -27,19 +29,9 @@ local function getLobbyPoints(): number
 	return 0
 end
 
-local bgColor = Color3.fromRGB(18, 21, 27)
-local rowColor = Color3.fromRGB(24, 29, 38)
-local borderColor = Color3.fromRGB(62, 74, 92)
-local textPrimary = Color3.fromRGB(235, 240, 247)
-local textMuted = Color3.fromRGB(145, 158, 175)
-local accentGold = Color3.fromRGB(255, 206, 107)
-local accentGreen = Color3.fromRGB(116, 255, 166)
-local accentRed = Color3.fromRGB(255, 110, 120)
-local buttonDefault = Color3.fromRGB(34, 42, 56)
-local buttonEquipped = Color3.fromRGB(25, 52, 42)
-local buttonDisabled = Color3.fromRGB(26, 30, 38)
-local tabActiveBg = Color3.fromRGB(36, 48, 66)
-local tabIdleBg = Color3.fromRGB(22, 27, 35)
+local Colors = UITheme.Colors
+local Fonts = UITheme.Fonts
+local Radii = UITheme.Radii
 
 local activeCategory: CosmeticCategory = CosmeticsConfig.CategoryOrder[1]
 local revision = -1
@@ -78,31 +70,25 @@ toggleButton.Text = "[C] COSMETICS"
 toggleButton.AnchorPoint = Vector2.new(0, 0)
 toggleButton.Position = UDim2.fromOffset(12, 95)
 toggleButton.Size = UDim2.fromOffset(150, 34)
-toggleButton.BackgroundColor3 = bgColor
+toggleButton.BackgroundColor3 = Colors.BgPrimary
 toggleButton.BackgroundTransparency = 0.08
 toggleButton.BorderSizePixel = 0
-toggleButton.Font = Enum.Font.GothamBold
+toggleButton.Font = Fonts.Heading
 toggleButton.TextSize = 14
-toggleButton.TextColor3 = accentGold
+toggleButton.TextColor3 = Colors.AccentGold
 toggleButton.Modal = true
 toggleButton.Visible = false
 toggleButton.Parent = gui
 
-local toggleCorner = Instance.new("UICorner")
-toggleCorner.CornerRadius = UDim.new(0, 6)
-toggleCorner.Parent = toggleButton
-
-local toggleStroke = Instance.new("UIStroke")
-toggleStroke.Color = borderColor
-toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-toggleStroke.Parent = toggleButton
+UITheme.ApplyCorner(toggleButton, Radii.Sm)
+UITheme.ApplyStroke(toggleButton, Colors.Border)
 
 local panel = Instance.new("Frame")
 panel.Name = "CosmeticShopPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.52)
 panel.Size = UDim2.new(0.92, 0, 0, 440)
-panel.BackgroundColor3 = bgColor
+panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.05
 panel.BorderSizePixel = 0
 panel.Visible = false
@@ -112,14 +98,8 @@ local sizeConstraint = Instance.new("UISizeConstraint")
 sizeConstraint.MaxSize = Vector2.new(580, 440)
 sizeConstraint.Parent = panel
 
-local panelCorner = Instance.new("UICorner")
-panelCorner.CornerRadius = UDim.new(0, 8)
-panelCorner.Parent = panel
-
-local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = borderColor
-panelStroke.Thickness = 1
-panelStroke.Parent = panel
+UITheme.ApplyCorner(panel, Radii.Md)
+UITheme.ApplyStroke(panel, Colors.Border, 1)
 
 local function makeLabel(
 	parent: Instance,
@@ -141,11 +121,11 @@ local function makeLabel(
 	return item
 end
 
-local titleLabel = makeLabel(panel, "Title", "COSMETIC SHOP", Enum.Font.GothamBold, 20, textPrimary)
+local titleLabel = makeLabel(panel, "Title", "COSMETIC SHOP", Fonts.Heading, 20, Colors.TextPrimary)
 titleLabel.Position = UDim2.fromOffset(14, 10)
 titleLabel.Size = UDim2.new(1, -60, 0, 24)
 
-local pointsLabel = makeLabel(panel, "Points", "LOBBY POINTS: 0 PTS", Enum.Font.GothamBold, 15, accentGreen)
+local pointsLabel = makeLabel(panel, "Points", "LOBBY POINTS: 0 PTS", Fonts.Heading, 15, Colors.AccentGreen)
 pointsLabel.Position = UDim2.fromOffset(14, 34)
 pointsLabel.Size = UDim2.new(1, -60, 0, 20)
 
@@ -154,22 +134,16 @@ closeButton.Name = "Close"
 closeButton.Text = "X"
 closeButton.Position = UDim2.new(1, -42, 0, 12)
 closeButton.Size = UDim2.fromOffset(28, 26)
-closeButton.BackgroundColor3 = buttonDefault
+closeButton.BackgroundColor3 = Colors.ButtonDefault
 closeButton.BorderSizePixel = 0
-closeButton.Font = Enum.Font.GothamBold
+closeButton.Font = Fonts.Heading
 closeButton.TextSize = 14
-closeButton.TextColor3 = textPrimary
+closeButton.TextColor3 = Colors.TextPrimary
 closeButton.Modal = true
 closeButton.Parent = panel
 
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 5)
-closeCorner.Parent = closeButton
-
-local closeStroke = Instance.new("UIStroke")
-closeStroke.Color = borderColor
-closeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-closeStroke.Parent = closeButton
+UITheme.ApplyCorner(closeButton, Radii.Sm)
+UITheme.ApplyStroke(closeButton, Colors.Border)
 
 local tabBar = Instance.new("Frame")
 tabBar.Name = "CategoryTabs"
@@ -182,9 +156,9 @@ local statusLabel = makeLabel(
 	panel,
 	"Status",
 	"> Spend points on Ban Hammers, Ban Effects, and Executor Themes.",
-	Enum.Font.GothamMedium,
+	Fonts.Body,
 	13,
-	textMuted
+	Colors.TextMuted
 )
 statusLabel.Position = UDim2.new(0, 14, 1, -36)
 statusLabel.Size = UDim2.new(1, -28, 0, 26)
@@ -229,9 +203,9 @@ local function updateUI()
 		local tab = tabWidgets[category]
 		if tab then
 			local selected = category == activeCategory
-			tab.button.BackgroundColor3 = if selected then tabActiveBg else tabIdleBg
-			tab.button.TextColor3 = if selected then accentGold else textMuted
-			tab.stroke.Color = if selected then accentGold else borderColor
+			tab.button.BackgroundColor3 = if selected then Colors.TabActiveBg else Colors.TabIdleBg
+			tab.button.TextColor3 = if selected then Colors.AccentGold else Colors.TextMuted
+			tab.stroke.Color = if selected then Colors.AccentGold else Colors.Border
 		end
 	end
 
@@ -258,36 +232,36 @@ local function updateUI()
 		local canAfford = getLobbyPoints() >= entry.cost
 
 		if isEquipped then
-			row.stroke.Color = accentGreen
-			row.priceLabel.TextColor3 = accentGreen
+			row.stroke.Color = Colors.AccentGreen
+			row.priceLabel.TextColor3 = Colors.AccentGreen
 			row.actionButton.Text = "EQUIPPED"
-			row.actionButton.TextColor3 = accentGreen
-			row.actionButton.BackgroundColor3 = buttonEquipped
-			row.actionStroke.Color = accentGreen
+			row.actionButton.TextColor3 = Colors.AccentGreen
+			row.actionButton.BackgroundColor3 = Colors.ButtonEquipped
+			row.actionStroke.Color = Colors.AccentGreen
 			row.actionButton.AutoButtonColor = false
 		elseif isOwned then
-			row.stroke.Color = borderColor
-			row.priceLabel.TextColor3 = accentGreen
+			row.stroke.Color = Colors.Border
+			row.priceLabel.TextColor3 = Colors.AccentGreen
 			row.actionButton.Text = "EQUIP"
-			row.actionButton.TextColor3 = textPrimary
-			row.actionButton.BackgroundColor3 = buttonDefault
-			row.actionStroke.Color = borderColor
+			row.actionButton.TextColor3 = Colors.TextPrimary
+			row.actionButton.BackgroundColor3 = Colors.ButtonDefault
+			row.actionStroke.Color = Colors.Border
 			row.actionButton.AutoButtonColor = not inFlight
 		elseif canAfford then
-			row.stroke.Color = borderColor
-			row.priceLabel.TextColor3 = accentGold
+			row.stroke.Color = Colors.Border
+			row.priceLabel.TextColor3 = Colors.AccentGold
 			row.actionButton.Text = string.format("BUY %d PTS", entry.cost)
-			row.actionButton.TextColor3 = accentGold
-			row.actionButton.BackgroundColor3 = buttonDefault
-			row.actionStroke.Color = accentGold
+			row.actionButton.TextColor3 = Colors.AccentGold
+			row.actionButton.BackgroundColor3 = Colors.ButtonDefault
+			row.actionStroke.Color = Colors.AccentGold
 			row.actionButton.AutoButtonColor = not inFlight
 		else
-			row.stroke.Color = borderColor
-			row.priceLabel.TextColor3 = textMuted
+			row.stroke.Color = Colors.Border
+			row.priceLabel.TextColor3 = Colors.TextMuted
 			row.actionButton.Text = string.format("BUY %d PTS", entry.cost)
-			row.actionButton.TextColor3 = textMuted
-			row.actionButton.BackgroundColor3 = buttonDisabled
-			row.actionStroke.Color = borderColor
+			row.actionButton.TextColor3 = Colors.TextMuted
+			row.actionButton.BackgroundColor3 = Colors.ButtonDisabled
+			row.actionStroke.Color = Colors.Border
 			row.actionButton.AutoButtonColor = false
 		end
 	end
@@ -347,13 +321,16 @@ local function activateRow(entry: CosmeticCatalogEntry)
 	local categoryEquipped = equipped[category]
 
 	if categoryEquipped == entry.id then
-		setStatus("> " .. entry.displayName .. " is already equipped.", textMuted)
+		setStatus("> " .. entry.displayName .. " is already equipped.", Colors.TextMuted)
 		return
 	end
 
 	local isOwned = (categoryOwned ~= nil and categoryOwned[entry.id] == true) or entry.cost <= 0
 	inFlight = true
-	setStatus(string.format("> %s %s...", if isOwned then "Equipping" else "Purchasing", entry.displayName), accentGold)
+	setStatus(
+		string.format("> %s %s...", if isOwned then "Equipping" else "Purchasing", entry.displayName),
+		Colors.AccentGold
+	)
 	updateUI()
 
 	task.spawn(function()
@@ -369,19 +346,22 @@ local function activateRow(entry: CosmeticCatalogEntry)
 			if snapshot ~= nil then
 				applySnapshot(snapshot)
 			end
+			if accepted == true then
+				AudioHelper.Play("buy")
+			end
 			if typeof(message) == "string" then
 				setStatus(
 					(if accepted == true then "> OK: " else "> ERR: ") .. message,
-					if accepted == true then accentGreen else accentRed
+					if accepted == true then Colors.AccentGreen else Colors.AccentRed
 				)
 			else
 				setStatus(
 					if accepted == true then "> OK: Cosmetic updated." else "> ERR: Request denied.",
-					if accepted == true then accentGreen else accentRed
+					if accepted == true then Colors.AccentGreen else Colors.AccentRed
 				)
 			end
 		else
-			setStatus("> ERR: Connection failed. Retry.", accentRed)
+			setStatus("> ERR: Connection failed. Retry.", Colors.AccentRed)
 		end
 		updateUI()
 	end)
@@ -393,22 +373,16 @@ for index, category in CosmeticsConfig.CategoryOrder do
 	tabButton.Text = CosmeticsConfig.CategoryLabels[category]
 	tabButton.Position = UDim2.new((index - 1) / 3, (index - 1) * 3, 0, 0)
 	tabButton.Size = UDim2.new(1 / 3, -6, 1, 0)
-	tabButton.BackgroundColor3 = tabIdleBg
+	tabButton.BackgroundColor3 = Colors.TabIdleBg
 	tabButton.BorderSizePixel = 0
-	tabButton.Font = Enum.Font.GothamBold
+	tabButton.Font = Fonts.Heading
 	tabButton.TextSize = 13
-	tabButton.TextColor3 = textMuted
+	tabButton.TextColor3 = Colors.TextMuted
 	tabButton.Modal = true
 	tabButton.Parent = tabBar
 
-	local tabCorner = Instance.new("UICorner")
-	tabCorner.CornerRadius = UDim.new(0, 6)
-	tabCorner.Parent = tabButton
-
-	local tabStroke = Instance.new("UIStroke")
-	tabStroke.Color = borderColor
-	tabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	tabStroke.Parent = tabButton
+	UITheme.ApplyCorner(tabButton, Radii.Sm)
+	local tabStroke = UITheme.ApplyStroke(tabButton, Colors.Border)
 
 	tabWidgets[category] = {
 		button = tabButton,
@@ -428,47 +402,35 @@ for index = 1, 4 do
 	row.Name = "ItemRow" .. tostring(index)
 	row.Position = UDim2.fromOffset(12, 100 + (index - 1) * 73)
 	row.Size = UDim2.new(1, -24, 0, 68)
-	row.BackgroundColor3 = rowColor
+	row.BackgroundColor3 = Colors.BgRow
 	row.BorderSizePixel = 0
 	row.Parent = panel
 
-	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 6)
-	rowCorner.Parent = row
-
-	local rowStroke = Instance.new("UIStroke")
-	rowStroke.Color = borderColor
-	rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rowStroke.Parent = row
+	UITheme.ApplyCorner(row, Radii.Sm)
+	local rowStroke = UITheme.ApplyStroke(row, Colors.Border)
 
 	local swatch = Instance.new("Frame")
 	swatch.Name = "Swatch"
 	swatch.Position = UDim2.fromOffset(10, 14)
 	swatch.Size = UDim2.fromOffset(40, 40)
-	swatch.BackgroundColor3 = accentGold
+	swatch.BackgroundColor3 = Colors.AccentGold
 	swatch.BorderSizePixel = 0
 	swatch.Parent = row
 
-	local swatchCorner = Instance.new("UICorner")
-	swatchCorner.CornerRadius = UDim.new(0, 6)
-	swatchCorner.Parent = swatch
+	UITheme.ApplyCorner(swatch, Radii.Sm)
+	UITheme.ApplyStroke(swatch, Colors.Border)
 
-	local swatchStroke = Instance.new("UIStroke")
-	swatchStroke.Color = borderColor
-	swatchStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	swatchStroke.Parent = swatch
-
-	local nameLabel = makeLabel(row, "ItemName", "", Enum.Font.GothamBold, 15, textPrimary)
+	local nameLabel = makeLabel(row, "ItemName", "", Fonts.Heading, 15, Colors.TextPrimary)
 	nameLabel.Position = UDim2.fromOffset(60, 8)
 	nameLabel.Size = UDim2.new(1, -280, 0, 20)
 	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local priceLabel = makeLabel(row, "Price", "", Enum.Font.GothamBold, 13, accentGold)
+	local priceLabel = makeLabel(row, "Price", "", Fonts.Heading, 13, Colors.AccentGold)
 	priceLabel.Position = UDim2.new(1, -216, 0, 9)
 	priceLabel.Size = UDim2.fromOffset(78, 18)
 	priceLabel.TextXAlignment = Enum.TextXAlignment.Right
 
-	local descLabel = makeLabel(row, "Description", "", Enum.Font.Gotham, 11, textMuted)
+	local descLabel = makeLabel(row, "Description", "", Fonts.Regular, 11, Colors.TextMuted)
 	descLabel.Position = UDim2.fromOffset(60, 30)
 	descLabel.Size = UDim2.new(1, -198, 0, 30)
 	descLabel.TextWrapped = true
@@ -479,22 +441,16 @@ for index = 1, 4 do
 	actionButton.Text = ""
 	actionButton.Position = UDim2.new(1, -128, 0.5, -17)
 	actionButton.Size = UDim2.fromOffset(118, 34)
-	actionButton.BackgroundColor3 = buttonDefault
+	actionButton.BackgroundColor3 = Colors.ButtonDefault
 	actionButton.BorderSizePixel = 0
-	actionButton.Font = Enum.Font.GothamBold
+	actionButton.Font = Fonts.Heading
 	actionButton.TextSize = 12
-	actionButton.TextColor3 = textPrimary
+	actionButton.TextColor3 = Colors.TextPrimary
 	actionButton.Modal = true
 	actionButton.Parent = row
 
-	local actionCorner = Instance.new("UICorner")
-	actionCorner.CornerRadius = UDim.new(0, 6)
-	actionCorner.Parent = actionButton
-
-	local actionStroke = Instance.new("UIStroke")
-	actionStroke.Color = borderColor
-	actionStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	actionStroke.Parent = actionButton
+	UITheme.ApplyCorner(actionButton, Radii.Sm)
+	local actionStroke = UITheme.ApplyStroke(actionButton, Colors.Border)
 
 	local rowData: RowWidgets = {
 		frame = row,
@@ -593,7 +549,7 @@ local function updatePhase()
 	toggleButton.Visible = inIntermission
 	toggleContext.Enabled = inIntermission
 	if inIntermission then
-		setStatus("> Spend points on Ban Hammers, Ban Effects, and Executor Themes.", textMuted)
+		setStatus("> Spend points on Ban Hammers, Ban Effects, and Executor Themes.", Colors.TextMuted)
 	else
 		panel.Visible = false
 		openContext.Enabled = false

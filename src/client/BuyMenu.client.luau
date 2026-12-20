@@ -4,6 +4,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local WeaponConfig = require(ReplicatedStorage.Shared.WeaponConfig)
 type WeaponId = WeaponConfig.WeaponId
 type WeaponSpec = WeaponConfig.WeaponSpec
@@ -18,17 +20,9 @@ local getWeaponLoadout = weaponRemotes:WaitForChild("GetWeaponLoadout") :: Remot
 local equippedWeaponChanged = weaponRemotes:WaitForChild("EquippedWeaponChanged") :: RemoteEvent
 local points = player:WaitForChild("leaderstats"):WaitForChild("Points") :: IntValue
 
-local bgColor = Color3.fromRGB(18, 21, 27)
-local rowColor = Color3.fromRGB(24, 29, 38)
-local borderColor = Color3.fromRGB(62, 74, 92)
-local textPrimary = Color3.fromRGB(235, 240, 247)
-local textMuted = Color3.fromRGB(145, 158, 175)
-local accentGold = Color3.fromRGB(255, 206, 107)
-local accentGreen = Color3.fromRGB(116, 255, 166)
-local accentRed = Color3.fromRGB(255, 110, 120)
-local buttonDefault = Color3.fromRGB(34, 42, 56)
-local buttonEquipped = Color3.fromRGB(25, 52, 42)
-local buttonDisabled = Color3.fromRGB(26, 30, 38)
+local Colors = UITheme.Colors
+local Fonts = UITheme.Fonts
+local Radii = UITheme.Radii
 
 local equippedWeaponId: WeaponId = WeaponConfig.DefaultWeaponId
 local owned: { [string]: boolean } = {
@@ -54,31 +48,25 @@ toggleButton.Text = "[B] BUY MENU"
 toggleButton.AnchorPoint = Vector2.new(0, 0)
 toggleButton.Position = UDim2.fromOffset(12, 137)
 toggleButton.Size = UDim2.fromOffset(150, 34)
-toggleButton.BackgroundColor3 = bgColor
+toggleButton.BackgroundColor3 = Colors.BgPrimary
 toggleButton.BackgroundTransparency = 0.08
 toggleButton.BorderSizePixel = 0
-toggleButton.Font = Enum.Font.GothamBold
+toggleButton.Font = Fonts.Heading
 toggleButton.TextSize = 14
-toggleButton.TextColor3 = accentGold
+toggleButton.TextColor3 = Colors.AccentGold
 toggleButton.Modal = true
 toggleButton.Visible = false
 toggleButton.Parent = gui
 
-local toggleCorner = Instance.new("UICorner")
-toggleCorner.CornerRadius = UDim.new(0, 6)
-toggleCorner.Parent = toggleButton
-
-local toggleStroke = Instance.new("UIStroke")
-toggleStroke.Color = borderColor
-toggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-toggleStroke.Parent = toggleButton
+UITheme.ApplyCorner(toggleButton, Radii.Sm)
+UITheme.ApplyStroke(toggleButton, Colors.Border)
 
 local panel = Instance.new("Frame")
 panel.Name = "BuyMenuPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.52)
 panel.Size = UDim2.new(0.92, 0, 0, 396)
-panel.BackgroundColor3 = bgColor
+panel.BackgroundColor3 = Colors.BgPrimary
 panel.BackgroundTransparency = 0.05
 panel.BorderSizePixel = 0
 panel.Visible = false
@@ -88,14 +76,8 @@ local sizeConstraint = Instance.new("UISizeConstraint")
 sizeConstraint.MaxSize = Vector2.new(540, 400)
 sizeConstraint.Parent = panel
 
-local panelCorner = Instance.new("UICorner")
-panelCorner.CornerRadius = UDim.new(0, 8)
-panelCorner.Parent = panel
-
-local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = borderColor
-panelStroke.Thickness = 1
-panelStroke.Parent = panel
+UITheme.ApplyCorner(panel, Radii.Md)
+UITheme.ApplyStroke(panel, Colors.Border, 1)
 
 local function makeLabel(
 	parent: Instance,
@@ -117,11 +99,11 @@ local function makeLabel(
 	return item
 end
 
-local titleLabel = makeLabel(panel, "Title", "WEAPON SHOP", Enum.Font.GothamBold, 20, textPrimary)
+local titleLabel = makeLabel(panel, "Title", "WEAPON SHOP", Fonts.Heading, 20, Colors.TextPrimary)
 titleLabel.Position = UDim2.fromOffset(14, 10)
 titleLabel.Size = UDim2.new(1, -60, 0, 24)
 
-local cashLabel = makeLabel(panel, "Cash", "CASH: $0", Enum.Font.GothamBold, 15, accentGreen)
+local cashLabel = makeLabel(panel, "Cash", "CASH: $0", Fonts.Heading, 15, Colors.AccentGreen)
 cashLabel.Position = UDim2.fromOffset(14, 34)
 cashLabel.Size = UDim2.new(1, -60, 0, 20)
 
@@ -130,25 +112,19 @@ closeButton.Name = "Close"
 closeButton.Text = "X"
 closeButton.Position = UDim2.new(1, -42, 0, 12)
 closeButton.Size = UDim2.fromOffset(28, 26)
-closeButton.BackgroundColor3 = buttonDefault
+closeButton.BackgroundColor3 = Colors.ButtonDefault
 closeButton.BorderSizePixel = 0
-closeButton.Font = Enum.Font.GothamBold
+closeButton.Font = Fonts.Heading
 closeButton.TextSize = 14
-closeButton.TextColor3 = textPrimary
+closeButton.TextColor3 = Colors.TextPrimary
 closeButton.Modal = true
 closeButton.Parent = panel
 
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 5)
-closeCorner.Parent = closeButton
-
-local closeStroke = Instance.new("UIStroke")
-closeStroke.Color = borderColor
-closeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-closeStroke.Parent = closeButton
+UITheme.ApplyCorner(closeButton, Radii.Sm)
+UITheme.ApplyStroke(closeButton, Colors.Border)
 
 local statusLabel =
-	makeLabel(panel, "Status", "> Select a weapon for the upcoming round.", Enum.Font.GothamMedium, 13, textMuted)
+	makeLabel(panel, "Status", "> Select a weapon for the upcoming round.", Fonts.Body, 13, Colors.TextMuted)
 statusLabel.Position = UDim2.new(0, 14, 1, -34)
 statusLabel.Size = UDim2.new(1, -28, 0, 26)
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -176,36 +152,36 @@ local function updateUI()
 		local canAfford = points.Value >= spec.cost
 
 		if isEquipped then
-			entry.stroke.Color = accentGreen
-			entry.priceLabel.TextColor3 = accentGreen
+			entry.stroke.Color = Colors.AccentGreen
+			entry.priceLabel.TextColor3 = Colors.AccentGreen
 			entry.actionButton.Text = "EQUIPPED"
-			entry.actionButton.TextColor3 = accentGreen
-			entry.actionButton.BackgroundColor3 = buttonEquipped
-			entry.actionStroke.Color = accentGreen
+			entry.actionButton.TextColor3 = Colors.AccentGreen
+			entry.actionButton.BackgroundColor3 = Colors.ButtonEquipped
+			entry.actionStroke.Color = Colors.AccentGreen
 			entry.actionButton.AutoButtonColor = false
 		elseif isOwned then
-			entry.stroke.Color = borderColor
-			entry.priceLabel.TextColor3 = accentGreen
+			entry.stroke.Color = Colors.Border
+			entry.priceLabel.TextColor3 = Colors.AccentGreen
 			entry.actionButton.Text = "EQUIP"
-			entry.actionButton.TextColor3 = textPrimary
-			entry.actionButton.BackgroundColor3 = buttonDefault
-			entry.actionStroke.Color = borderColor
+			entry.actionButton.TextColor3 = Colors.TextPrimary
+			entry.actionButton.BackgroundColor3 = Colors.ButtonDefault
+			entry.actionStroke.Color = Colors.Border
 			entry.actionButton.AutoButtonColor = not inFlight
 		elseif canAfford then
-			entry.stroke.Color = borderColor
-			entry.priceLabel.TextColor3 = accentGold
+			entry.stroke.Color = Colors.Border
+			entry.priceLabel.TextColor3 = Colors.AccentGold
 			entry.actionButton.Text = "BUY " .. formatDollars(spec.cost)
-			entry.actionButton.TextColor3 = accentGold
-			entry.actionButton.BackgroundColor3 = buttonDefault
-			entry.actionStroke.Color = accentGold
+			entry.actionButton.TextColor3 = Colors.AccentGold
+			entry.actionButton.BackgroundColor3 = Colors.ButtonDefault
+			entry.actionStroke.Color = Colors.AccentGold
 			entry.actionButton.AutoButtonColor = not inFlight
 		else
-			entry.stroke.Color = borderColor
-			entry.priceLabel.TextColor3 = textMuted
+			entry.stroke.Color = Colors.Border
+			entry.priceLabel.TextColor3 = Colors.TextMuted
 			entry.actionButton.Text = "BUY " .. formatDollars(spec.cost)
-			entry.actionButton.TextColor3 = textMuted
-			entry.actionButton.BackgroundColor3 = buttonDisabled
-			entry.actionStroke.Color = borderColor
+			entry.actionButton.TextColor3 = Colors.TextMuted
+			entry.actionButton.BackgroundColor3 = Colors.ButtonDisabled
+			entry.actionStroke.Color = Colors.Border
 			entry.actionButton.AutoButtonColor = false
 		end
 	end
@@ -243,12 +219,12 @@ local function attemptPurchase(weaponId: WeaponId)
 		return
 	end
 	if equippedWeaponId == spec.id then
-		setStatus("> " .. spec.displayName .. " is already equipped.", textMuted)
+		setStatus("> " .. spec.displayName .. " is already equipped.", Colors.TextMuted)
 		return
 	end
 
 	inFlight = true
-	setStatus("> Processing " .. spec.displayName .. "...", accentGold)
+	setStatus("> Processing " .. spec.displayName .. "...", Colors.AccentGold)
 	updateUI()
 
 	task.spawn(function()
@@ -263,19 +239,22 @@ local function attemptPurchase(weaponId: WeaponId)
 					owned[returnedWeaponId] = true
 				end
 			end
+			if accepted == true then
+				AudioHelper.Play("buy")
+			end
 			if typeof(message) == "string" then
 				setStatus(
 					(if accepted == true then "> OK: " else "> ERR: ") .. message,
-					if accepted == true then accentGreen else accentRed
+					if accepted == true then Colors.AccentGreen else Colors.AccentRed
 				)
 			else
 				setStatus(
 					if accepted == true then "> OK: Loadout updated." else "> ERR: Purchase denied.",
-					if accepted == true then accentGreen else accentRed
+					if accepted == true then Colors.AccentGreen else Colors.AccentRed
 				)
 			end
 		else
-			setStatus("> ERR: Connection failed. Retry.", accentRed)
+			setStatus("> ERR: Connection failed. Retry.", Colors.AccentRed)
 		end
 		updateUI()
 	end)
@@ -291,40 +270,34 @@ for index, weaponId in WeaponConfig.Order do
 	row.Name = spec.id
 	row.Position = UDim2.fromOffset(12, 62 + (index - 1) * 73)
 	row.Size = UDim2.new(1, -24, 0, 68)
-	row.BackgroundColor3 = rowColor
+	row.BackgroundColor3 = Colors.BgRow
 	row.BorderSizePixel = 0
 	row.Parent = panel
 
-	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 6)
-	rowCorner.Parent = row
+	UITheme.ApplyCorner(row, Radii.Sm)
+	local rowStroke = UITheme.ApplyStroke(row, Colors.Border)
 
-	local rowStroke = Instance.new("UIStroke")
-	rowStroke.Color = borderColor
-	rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rowStroke.Parent = row
-
-	local keyTag = makeLabel(row, "KeyTag", string.format("[%d]", index), Enum.Font.GothamBold, 13, accentGold)
+	local keyTag = makeLabel(row, "KeyTag", string.format("[%d]", index), Fonts.Heading, 13, Colors.AccentGold)
 	keyTag.Position = UDim2.fromOffset(10, 8)
 	keyTag.Size = UDim2.fromOffset(28, 20)
 
-	local weaponName = makeLabel(row, "WeaponName", spec.displayName, Enum.Font.GothamBold, 16, textPrimary)
+	local weaponName = makeLabel(row, "WeaponName", spec.displayName, Fonts.Heading, 16, Colors.TextPrimary)
 	weaponName.Position = UDim2.fromOffset(40, 7)
 	weaponName.Size = UDim2.fromOffset(136, 22)
 
 	local priceText = if spec.cost <= 0 then "FREE" else formatDollars(spec.cost)
-	local priceLabel = makeLabel(row, "Price", priceText, Enum.Font.GothamBold, 14, accentGold)
+	local priceLabel = makeLabel(row, "Price", priceText, Fonts.Heading, 14, Colors.AccentGold)
 	priceLabel.Position = UDim2.fromOffset(180, 8)
 	priceLabel.Size = UDim2.new(1, -310, 0, 20)
 
 	local rpm = math.round(60 / spec.fireRate)
 	local statsText =
 		string.format("DMG %d/%d  |  %d RPM  |  MAG %d", spec.bodyDamage, spec.headDamage, rpm, spec.magSize)
-	local statsLabel = makeLabel(row, "Stats", statsText, Enum.Font.GothamMedium, 11, Color3.fromRGB(168, 184, 201))
+	local statsLabel = makeLabel(row, "Stats", statsText, Fonts.Body, 11, Colors.TextSecondary)
 	statsLabel.Position = UDim2.fromOffset(10, 29)
 	statsLabel.Size = UDim2.new(1, -142, 0, 16)
 
-	local descLabel = makeLabel(row, "Description", spec.description, Enum.Font.Gotham, 11, textMuted)
+	local descLabel = makeLabel(row, "Description", spec.description, Fonts.Regular, 11, Colors.TextMuted)
 	descLabel.Position = UDim2.fromOffset(10, 46)
 	descLabel.Size = UDim2.new(1, -142, 0, 16)
 	descLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -334,22 +307,16 @@ for index, weaponId in WeaponConfig.Order do
 	actionButton.Text = ""
 	actionButton.Position = UDim2.new(1, -122, 0.5, -17)
 	actionButton.Size = UDim2.fromOffset(112, 34)
-	actionButton.BackgroundColor3 = buttonDefault
+	actionButton.BackgroundColor3 = Colors.ButtonDefault
 	actionButton.BorderSizePixel = 0
-	actionButton.Font = Enum.Font.GothamBold
+	actionButton.Font = Fonts.Heading
 	actionButton.TextSize = 13
-	actionButton.TextColor3 = textPrimary
+	actionButton.TextColor3 = Colors.TextPrimary
 	actionButton.Modal = true
 	actionButton.Parent = row
 
-	local actionCorner = Instance.new("UICorner")
-	actionCorner.CornerRadius = UDim.new(0, 6)
-	actionCorner.Parent = actionButton
-
-	local actionStroke = Instance.new("UIStroke")
-	actionStroke.Color = borderColor
-	actionStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	actionStroke.Parent = actionButton
+	UITheme.ApplyCorner(actionButton, Radii.Sm)
+	local actionStroke = UITheme.ApplyStroke(actionButton, Colors.Border)
 
 	rowWidgets[spec.id] = {
 		spec = spec,
@@ -513,7 +480,7 @@ local function updatePhase()
 	toggleButton.Visible = inPrep
 	buyToggleContext.Enabled = inPrep
 	if inPrep then
-		setStatus("> Select a weapon for the upcoming round.", textMuted)
+		setStatus("> Select a weapon for the upcoming round.", Colors.TextMuted)
 	else
 		panel.Visible = false
 		buyMenuOpenContext.Enabled = false

@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
 local CheatsConfig = require(ReplicatedStorage.Shared.CheatsConfig)
 local CosmeticsConfig = require(ReplicatedStorage.Shared.CosmeticsConfig)
 type Snapshot = CheatsConfig.Snapshot
@@ -405,6 +406,9 @@ for index, cheat in CheatsConfig.Scripts do
 		busy = false
 		if ok then
 			applySnapshot(result)
+			if accepted == true then
+				AudioHelper.Play("inject")
+			end
 			status.Text = (if accepted then "> OK: " else "> ERR: ") .. tostring(message)
 		else
 			status.Text = "> ERR: Connection failed. Retry."
