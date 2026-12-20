@@ -1,25 +1,58 @@
 # Hackusation (Roblox) — Game Design Document
 
-## Core Premise
-A fast-paced, first-person Free-For-All (FFA) Roblox shooter with a social-deduction twist: **cheating is a built-in mechanic.** Players earn Match Cash ($) from kills and round outcomes, and must decide every round whether to spend it on legitimate CS:GO-style weapons or sketchy "hack scripts" from a Fake Executor—trying to dominate without getting caught and voted out in the Admin Courtroom.
+## Core premise
 
-## Target Audience & Vibe
-- **Audience:** Roblox FPS players (fans of RIVALS, Arsenal, Counter Blox).
-- **Pacing:** Fast, individualistic, zero boring downtime. No sitting dead for 45 seconds.
-- **Tone:** Chaotic, memeable, tongue-in-cheek "pre-anti-cheat" paranoia. Think loud Ban Hammer slams, "SKILL ISSUE" banners, "BUILT DIFFERENT" tags, and sketchy dark-mode script executor UI.
+A fast-paced first-person free-for-all (FFA) Roblox shooter with a social-deduction twist. Players can earn Coins through eliminations and choose between conventional weapons and fictional in-game cheat scripts from a Fake Executor. Every kill creates Pending Coins. The lobby's Tribunal decides whether an accused player cheated, and the verdict determines whether their round earnings are secured, forfeited or multiplied.
 
-## Core Loop (5-Round Matches)
-1. **Intermission (10s):** Lobby downtime, cosmetic shop access, leaderboard check.
-2. **Prep / Buy Phase (10s):** Shared Cash ($) pool. Players press `B` for the **Weapon Buy Menu** (Pistol, SMG, Rifle, Sniper) and `RightShift` for the **Fake Executor** (ESP, WalkSpeed/Bhop, Silent Aim, Hitbox Expander, Rage Spinbot). Purchases last the entire round through respawns.
-3. **Firefight (60s FFA):** Locked first-person combat with predictable recoil and movement inaccuracy (so legit play feels crisp and cheats look subtly suspicious).
-   - **On Death:** 3-second first-person **Killcam** of the killer's POV with a `[F] FLAG SUSPECT` prompt, then instant respawn.
-4. **Admin Courtroom Tribunal (20s):** If anyone was flagged, the lobby teleports to the Courtroom. The most-flagged player stands on the defendant podium while their 3-second killcam replays (with slow-mo / X-Ray passes). Players vote by standing on the **BAN** or **LEGIT** pads.
+The experience rewards skilled gunplay, risky loadouts, reading opponent behavior and making convincing accusations. Players continue playing after any verdict.
 
-## Risk / Reward Economy (The "Gaslight" Meta)
-- **Undetected (Cheated + Voted Legit):** Keep round earnings + streak multiplier (`1.5x` -> `2.5x`).
-- **EXPOSED (Cheated + Banned):** Lose round earnings, cash penalty, Ban Hammer fling, and a 1-round playable punishment next round (Ban Cage with Tomato Launcher or neon EXPOSED vest + foam pistol).
-- **SKILL ISSUE (Legit + Falsely Banned):** Massive clout cash bonus (`+$200`) + glowing `BUILT DIFFERENT` tag next round; players who voted BAN take a small "Cried Wolf" penalty.
+## Audience and tone
 
-## UI & Visual Direction
-- **General UI (HUD, Buy Menu, Scoreboard, Shop):** Clean, modern, high-contrast tactical style (RIVALS-inspired), centralized in `shared/UITheme.luau`.
-- **Fake Executor UI:** Intentionally distinct—sketchy dark-slate terminal aesthetic, neon green monospace text, "INJECT" buttons, and closet/blatant toggles.
+- Roblox FPS players who enjoy responsive combat, short matches and social deduction.
+- Fast respawns, crisp aiming, individual decisions and minimal downtime.
+- Chaotic, tongue-in-cheek paranoia, courtroom drama, memeable verdict labels and the intentionally sketchy terminal-style executor.
+- A fictional, self-contained advantage system. Legitimate aim and movement remain viable, and each proposed new script has a weakness, a tell and a way to respond.
+
+## Core loop
+
+Five-round matches with the current phase timings:
+
+1. **Intermission (10s).** Lobby, cosmetic shop, scoreboard, review the round settlement.
+2. **Prep (10s).** Spend confirmed Match Coins on a conventional weapon (`B`) or a round-scoped script (`RightShift`). Purchases persist through respawns for that round. Pending earnings cannot be spent.
+3. **Firefight (60s).** Locked first-person raycast gunplay, predictable recoil and movement spread. Each confirmed player kill adds 25 Pending Coins. The 3-second killcam and flag prompt help players identify suspicious opponents; rapid respawns keep them in combat.
+4. **Admin Courtroom Tribunal (up to 28s when required).** Review the most-flagged suspect's replay, then vote on BAN or LEGIT pads. Existing phase split is 9s replay, 15s voting and 4s verdict. Skip if no eligible suspects; still resolve everyone's pending earnings at round end.
+5. **Match Summary (15s after round five).** Present standings and honors such as Top Fragger, Top Detective and Master Gaslighter. Bank unspent confirmed Match Coins as persistent Lobby Coins for cosmetics.
+
+## Locked economy and consequences
+
+- The server alone awards 25 Pending Coins per verified player kill. Resolve each round's ledger exactly once.
+- Confirmed Match Coins and Lobby Coins remain protected. Only the current round's pending earnings can be forfeited.
+- Cheated + voted BAN (EXPOSED): forfeit this round's entire pending balance.
+- Cheated + unconvicted (UNDETECTED): keep pending earnings, with the existing private streak multiplier applied at settlement.
+- Legit + flagged/acquitted: keep 100% of pending earnings.
+- Legit + voted BAN (SKILL ISSUE): keep earnings and receive a false-conviction multiplier (initial tuning 2x).
+- The penalty is financial only. Retire the Ban Cage, tomato launcher and EXPOSED foam-pistol nerf. Verdict effects may remain cosmetic. Players return to normal play in the next round.
+
+See the detailed [Coins and Tribunal specification](game-design/ECONOMY_AND_TRIBUNAL.md) for settlement, edge cases, migration and implementation acceptance criteria.
+
+## Combat and executor
+
+The current conventional weapons are Pistol, SMG, Rifle and Sniper. The current scripted advantages are ESP (75 Coins), WalkSpeed/Bhop (100), Silent Aim (150), Hitbox Expander (600) and Rage Spinbot/Fly (2,500). Existing Closet/Blatant intensity settings trade subtlety for stronger effects.
+
+The publicly listed premise of [EVERYONE CHEATS](https://steamdb.info/app/5696060/) inspires future ability counterplay and adaptable loadouts. Hackusation retains its original Tribunal, evidence and economic-risk gameplay. See [Cheat design and counterplay](game-design/CHEATS_AND_COUNTERPLAY.md) for the proposed direction.
+
+## UI and audio
+
+- Tactical, modern, high-contrast interface through `shared/UITheme.luau`; the executor remains a distinct dark slate and neon-green terminal.
+- Show confirmed and pending coin balances with distinct labels, and clearly show payout, forfeiture and multipliers at round end.
+- Retain readable kill feed, damage feedback, aim/tracer evidence and brief hit/fire feedback. Provide visual and audio information, including on mobile.
+- Cosmetic-only hammer, verdict-effect, weapon appearance and executor theme unlocks provide progression without permanent combat advantages.
+
+## Design documents and implementation
+
+- [Coins, round settlement and Tribunal](game-design/ECONOMY_AND_TRIBUNAL.md) — approved Milestone 11 direction and technical handoff.
+- [Cheat design and counterplay](game-design/CHEATS_AND_COUNTERPLAY.md) — proposed ability and mode expansion.
+- [Product direction and priorities](game-design/PRODUCT_ROADMAP.md) — repository baseline, balance suggestions and next milestones.
+- [Milestone roadmap](MILESTONES.md) — implementation status and acceptance criteria.
+
+The current gameplay changes are design-approved and awaiting implementation. Recommendations in the design folder are candidates requiring owner approval before becoming locked specs.
