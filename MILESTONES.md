@@ -34,4 +34,18 @@
 - **Zero-Downtime Ban Punishments (`TribunalManager.luau`):** When a player is voted **BAN** and was cheating, apply a 1-round playable punishment instead of just a fling:
   - **Ban Cage:** Spawn them in a floating transparent glass cage above the arena for the next Firefight with a harmless **Tomato Launcher** (throws splat projectiles at players below that briefly blur vision for 0.5s).
   - **EXPOSED Nerf (alternate/random):** Bright neon `"EXPOSED"` vest + low-damage foam pistol for 1 round.
-- **Falsely Accused ("Built Different") Perks:** If a legit player is falsely banned, grant them a glowing `"BUILT DIFFERENT"` overhead tag for the next round and deduct a small "Cried Wolf" penalty (
+- **Falsely Accused ("Built Different") Perks:** If a legit player is falsely banned, grant them a glowing `"BUILT DIFFERENT"` overhead tag for the next round and deduct a small "Cried Wolf" penalty (`-$150`) from players who voted BAN.
+- **Courtroom Replay Controls (`KillcamClient.client.luau`):** During the Tribunal clip playback, loop the accused's 3-second killcam with a client-side **0.5x Slow-Mo** pass and an **X-Ray Highlight** pass so the lobby can check for wall-tracking before voting.
+
+## Milestone 9: Match Structure, End-of-Match Podium & DataStore Persistence
+- **5-Round Match Loop (`RoundManager.luau`):** Group rounds into structured 5-round matches. At the end of Round 5, run a 15-second **Match Summary / MVP Podium** awarding titles (`Top Fragger`, `Master Gaslighter` for most undetected cheat rounds, `Top Detective` for most accurate BAN votes), bank match earnings into permanent Lobby Points, and reset match cash for a fresh Match 1.
+- **DataStore Persistence (`DataManager.luau`):** Save permanent Lobby Points, unlocked cosmetics, and lifetime stats (Kills, Correct Bans, Undetected Streaks, False Bans Survived).
+  - **Important Studio Gate Rule:** Wrap all `DataStoreService` calls in `pcall` with an automatic in-memory mock fallback when running in Roblox Studio without API Services enabled, so MCP playtests produce zero errors or warnings.
+
+## Milestone 10: UI Polish, Viewmodels, Scoreboard & Settings
+- **Unified UI Theme (`shared/UITheme.luau`):** Centralize colors, typography, and corner styling across the Phase HUD, Buy Menu, Kill Feed, Tribunal UI, and Cosmetic Shop (keeping the Fake Executor intentionally dark-terminal/neon-green).
+- **First-Person Weapon Viewmodels & Game Feel (`Combat.client.luau`):** Add lightweight procedural first-person weapon models (distinct silhouettes for Pistol, SMG, Rifle, Sniper) with recoil kickback, reload dip animation, and subtle hit/fire camera punch.
+- **Tab Scoreboard & Settings Menu:**
+  - Hold `Tab` to view live FFA Kills, Deaths, Match Cash, and Times Banned.
+  - Add a Settings menu (accessible in Intermission/Prep) for Mouse Sensitivity, Camera FOV (`70–100`), and SFX Volume.
+- **Audio Polish:** Add clean sound feedback for shots, headshot dings, Buy Menu purchases, Executor "INJECT" clicks, and Ban Hammer slams (guard sound playback so missing/unloaded assets never throw Output warnings).
