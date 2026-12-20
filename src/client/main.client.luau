@@ -171,6 +171,28 @@ settlementSubtitle.TextTruncate = Enum.TextTruncate.AtEnd
 settlementSubtitle.Text = ""
 settlementSubtitle.Parent = settlementBanner
 
+local roundScale = Instance.new("UIScale")
+roundScale.Parent = panel
+local walletScale = Instance.new("UIScale")
+walletScale.Parent = walletPanel
+local settlementScale = Instance.new("UIScale")
+settlementScale.Parent = settlementBanner
+
+local function updateCompactLayout()
+	local height = gui.AbsoluteSize.Y
+	local compact = height > 0 and height < 380
+	roundScale.Scale = if compact then 0.55 else 1
+	walletScale.Scale = if compact then 0.65 else 1
+	settlementScale.Scale = if compact then 0.7 else 1
+	panel.Position = UDim2.new(0.5, 0, 0, if compact then 4 else 12)
+	walletPanel.AnchorPoint = if compact then Vector2.zero else Vector2.new(0.5, 0)
+	walletPanel.Position = if compact then UDim2.fromOffset(8, 4) else UDim2.new(0.5, 0, 0, 112)
+	settlementBanner.Position =
+		UDim2.new(0.5, 0, 0, if compact then 68 elseif walletStarterLabel.Visible then 162 else 152)
+end
+
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCompactLayout)
+
 local coinsValue: IntValue? = nil
 local function updateWallet()
 	local confirmed = if coinsValue then readFiniteInt(coinsValue.Value, 0) else 0
@@ -201,6 +223,7 @@ local function updateWallet()
 		walletStarterLabel.Visible = false
 		settlementBanner.Position = UDim2.new(0.5, 0, 0, 152)
 	end
+	updateCompactLayout()
 end
 
 local settlementToken = 0
@@ -286,6 +309,7 @@ player:GetAttributeChangedSignal("StarterCredit"):Connect(updateWallet)
 updateHud()
 updateWallet()
 gui.Parent = playerGui
+updateCompactLayout()
 
 task.spawn(function()
 	local leaderstats = player:WaitForChild("leaderstats")

@@ -169,11 +169,14 @@ local function expandedHitboxCheck(
 			end
 
 			local offset = part.Position - origin
-			if offset.Magnitude <= 0 then
+			if offset.Magnitude <= 0 or offset.Magnitude > maxRange then
 				continue
 			end
 
-			local t = math.clamp(offset:Dot(direction), 0, maxRange)
+			local t = offset:Dot(direction)
+			if t <= 0 or t > maxRange then
+				continue
+			end
 			local closestPoint = origin + direction * t
 			local dist = (part.Position - closestPoint).Magnitude
 			local expandRadius = if spec.isHead then headExpand else torsoExpand
@@ -529,6 +532,7 @@ function WeaponServer.Start()
 		local origin = head.Position
 		local direction = aim.Unit
 
+		local inPractice = PracticeManager.IsInPractice(player)
 		local horizontalSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
 		local moveFactor =
 			math.clamp((horizontalSpeed - Config.MoveSpeedThreshold) / Config.MoveSpeedReference, 0, 1.25)
@@ -539,9 +543,10 @@ function WeaponServer.Start()
 		local spreadDeg = weapon.baseSpreadDeg
 			+ weapon.moveSpreadDeg * moveFactor
 			+ (if isAirborne then weapon.airSpreadDeg else 0)
+		if not inPractice and CheatManager.IsSpinbotActive(player) then
+			spreadDeg += CheatsConfig.SpinbotSpreadPenaltyDeg
+		end
 		local spreadDirection = applySpreadCone(direction, spreadDeg)
-
-		local inPractice = PracticeManager.IsInPractice(player)
 
 		state.lastShot = now
 		state.ammo -= 1
@@ -560,7 +565,8 @@ function WeaponServer.Start()
 		elseif CheatManager.HasCheat(player, "silentAim") then
 			local fov = CheatsConfig.SilentAimFovByIntensity[CheatManager.GetIntensity(player, "silentAim")]
 				or Config.SilentAimFovDegrees
-			result = redirectedHit(origin, direction, targets, params, weapon.range, fov)
+			local assistDirection = if CheatManager.IsSpinbotActive(player) then spreadDirection else direction
+			result = redirectedHit(origin, assistDirection, targets, params, weapon.range, fov)
 		end
 		if not result then
 			result = Workspace:Raycast(origin, spreadDirection * weapon.range, params)
@@ -580,11 +586,7 @@ function WeaponServer.Start()
 			end
 		end
 
-		if
-			not inPractice
-			and (not hitTarget or not hitHeadshot)
-			and CheatManager.HasCheat(player, "hitboxExpander")
-		then
+		if not inPractice and not hitTarget and CheatManager.HasCheat(player, "hitboxExpander") then
 			local expandSpec = CheatsConfig.HitboxExpandByIntensity[CheatManager.GetIntensity(player, "hitboxExpander")]
 			if expandSpec then
 				local expandedTarget, expandedHeadshot, expandedPos = expandedHitboxCheck(
@@ -592,11 +594,11 @@ function WeaponServer.Start()
 					spreadDirection,
 					targets,
 					params,
-					weapon.range,
+					if result then math.min(weapon.range, result.Distance) else weapon.range,
 					expandSpec.head,
 					expandSpec.torso
 				)
-				if expandedTarget and expandedPos and (not hitTarget or expandedHeadshot) then
+				if expandedTarget and expandedPos then
 					hitTarget = expandedTarget
 					hitHeadshot = expandedHeadshot
 					hitPos = expandedPos

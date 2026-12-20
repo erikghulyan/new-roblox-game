@@ -10,6 +10,9 @@ export type Cheat = {
 	description: string,
 	closetDescription: string,
 	blatantDescription: string,
+	tell: string,
+	counter: string,
+	isActivatable: boolean,
 }
 
 export type Snapshot = {
@@ -18,6 +21,10 @@ export type Snapshot = {
 	intensities: { [string]: CheatIntensity },
 	undetectedStreak: number,
 	streakMultiplier: number,
+	maxSlots: number,
+	activeCount: number,
+	cooldowns: { [string]: number },
+	activeDurations: { [string]: number },
 }
 
 export type HitboxExpandSpec = {
@@ -34,6 +41,8 @@ export type BhopSpec = {
 export type EspSpec = {
 	fillTransparency: number,
 	outlineTransparency: number,
+	range: number,
+	pulseDuration: number,
 }
 
 export type SpinbotSpec = {
@@ -43,14 +52,24 @@ export type SpinbotSpec = {
 	jumpPower: number,
 }
 
+local MAX_SCRIPTS_PER_ROUND = 2
+local ESP_PULSE_INTERVAL = 3.0
+local BHOP_JUMP_COOLDOWN = 0.45
+local SPINBOT_ACTIVE_DURATION = 1.2
+local SPINBOT_COOLDOWN = 8.0
+local SPINBOT_SPREAD_PENALTY_DEG = 5.5
+
 local scripts: { Cheat } = {
 	{
 		id = "esp",
 		displayName = "ESP",
 		cost = 75,
-		description = "See other players through walls.",
-		closetDescription = "Closet: Subtle outline ESP through walls.",
-		blatantDescription = "Blatant: High-visibility solid glow through walls.",
+		description = "Pulse nearby players through walls.",
+		closetDescription = "Closet: 75 st range, 0.75s outline pulse / 3s.",
+		blatantDescription = "Blatant: 120 st range, 1.5s bright pulse / 3s.",
+		tell = "Pre-aiming corners before enemies peek.",
+		counter = "Change routes between pulses or reposition.",
+		isActivatable = false,
 	},
 	{
 		id = "bhop",
@@ -59,6 +78,9 @@ local scripts: { Cheat } = {
 		description = "Boost movement and jump height.",
 		closetDescription = "Closet: Mild speed (20) & jump boost (9.5).",
 		blatantDescription = "Blatant: Heavy speed (25) & high bhop (14).",
+		tell = "Unusually fast flanks and high jumps.",
+		counter = "Movement spread still hurts moving shots.",
+		isActivatable = false,
 	},
 	{
 		id = "silentAim",
@@ -67,6 +89,9 @@ local scripts: { Cheat } = {
 		description = "Bend shots toward visible targets.",
 		closetDescription = "Closet: Subtle 8° FOV bullet bending.",
 		blatantDescription = "Blatant: Aggressive 22° FOV snap bending.",
+		tell = "Shot tracer bends away from crosshair.",
+		counter = "Break line-of-sight and fight behind cover.",
+		isActivatable = false,
 	},
 	{
 		id = "hitboxExpander",
@@ -75,14 +100,20 @@ local scripts: { Cheat } = {
 		description = "Enlarge enemy hitboxes server-side (subtle on killcam).",
 		closetDescription = "Closet: +0.9 head / +1.2 torso radius.",
 		blatantDescription = "Blatant: +2.2 head / +3.0 torso radius.",
+		tell = "Frequent near-silhouette hits in replay.",
+		counter = "Use solid cover; obeys LOS and range caps.",
+		isActivatable = false,
 	},
 	{
 		id = "spinbot",
 		displayName = "Rage Spinbot / Fly",
 		cost = 250,
-		description = "High-chaos character spin and low-gravity hover.",
-		closetDescription = "Closet: Fast torso spin & 55% gravity lift.",
-		blatantDescription = "Blatant: Hyper spin & 82% low-gravity hover.",
+		description = "Activated spin & hover burst (1.2s, 8s CD).",
+		closetDescription = "Closet: 1.2s torso spin & 55% gravity lift.",
+		blatantDescription = "Blatant: 1.2s hyper spin & 82% hover burst.",
+		tell = "Violent torso spin and loud airtime.",
+		counter = "Suffers +5.5° spread penalty while active.",
+		isActivatable = true,
 	},
 }
 
@@ -108,8 +139,18 @@ local bhopByIntensity: { [CheatIntensity]: BhopSpec } = table.freeze({
 })
 
 local espByIntensity: { [CheatIntensity]: EspSpec } = table.freeze({
-	closet = table.freeze({ fillTransparency = 0.85, outlineTransparency = 0.25 }),
-	blatant = table.freeze({ fillTransparency = 0.4, outlineTransparency = 0 }),
+	closet = table.freeze({
+		fillTransparency = 0.85,
+		outlineTransparency = 0.25,
+		range = 75,
+		pulseDuration = 0.75,
+	}),
+	blatant = table.freeze({
+		fillTransparency = 0.4,
+		outlineTransparency = 0,
+		range = 120,
+		pulseDuration = 1.5,
+	}),
 })
 
 local spinbotByIntensity: { [CheatIntensity]: SpinbotSpec } = table.freeze({
@@ -133,6 +174,16 @@ end
 return table.freeze({
 	Scripts = table.freeze(scripts),
 	ById = table.freeze(byId),
+	MaxScriptsPerRound = MAX_SCRIPTS_PER_ROUND,
+	EspPulseInterval = ESP_PULSE_INTERVAL,
+	BhopJumpCooldown = BHOP_JUMP_COOLDOWN,
+	SpinbotActiveDuration = SPINBOT_ACTIVE_DURATION,
+	SpinbotCooldown = SPINBOT_COOLDOWN,
+	SpinbotSpreadPenaltyDeg = SPINBOT_SPREAD_PENALTY_DEG,
+	SpinbotActivationLift = 18,
+	SpinbotMaxHorizontalSpeed = 25,
+	SpinbotMaxUpwardSpeed = 32,
+	AbilityCueRange = 80,
 	BoostedWalkSpeed = 22,
 	BoostedJumpHeight = 12,
 	BoostedJumpPower = 65,

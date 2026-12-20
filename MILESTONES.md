@@ -109,14 +109,14 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 18: Existing script counterplay and meaningful loadout limits
 
-**Status:** Queued. Depends on Milestones 12, 14–16.
+**Status:** Implemented and verified (solo Studio playtest, temporary three-round purchase/effect QA, and static checks; live two-client ESP visibility/privacy and multiplayer hitbox/replay interactions remain for the release QA pass). Depends on Milestones 12, 14–16.
 
-- [ ] Retain all five existing scripts and Closet/Blatant settings, with at most two purchased scripts per player per round. Enforce the limit and valid intensity server-side; show occupied slots and explain each script's benefit, tell and counter in the executor.
-- [ ] Make ESP a configurable bounded reveal: initial Closet range 75 studs, Blatant range 120; use periodic pulses with shorter Closet visibility (e.g. 0.75s each 3s) and stronger Blatant visibility (e.g. 1.5s each 3s). Use client-only Highlights for the buyer and no other-client cheat ownership.
-- [ ] Retain Bhop movement advantages and existing Closet/Blatant magnitudes; ensure movement spread still applies and any short landing/boost cooldown is server-enforced and readable in movement evidence.
-- [ ] Keep Silent Aim 8°/22° cone defaults and strict line-of-sight/range. Hitbox Expander must respect cover, range and obstructed geometry. Apply a single eligible hit resolution per shot so stacking assistance cannot multiply damage or bypass walls.
-- [ ] Limit Spinbot/Fly with a server-validated activation (initial 1.2s hover, 8s cooldown), readable sound/motion, constrained air control and reduced precision while active. Purchases persist through respawns; charge/cooldown state does not reset to full on death. Cleanup restores movement and physics every phase.
-- [ ] Add a concise counterplay tip to the executor and replay help, usable by legit players. Verify every script/intensity in combat and replay, two-slot limit, invalid combinations, no ownership leaks, respawn/cooldown lifecycle, wall and range constraints, and the ability to kill a scripted player with ordinary weapons.
+- [x] Retain all five existing scripts and Closet/Blatant settings, with at most two purchased scripts per player per round. Enforce the limit and valid intensity server-side; show occupied slots and explain each script's benefit, tell and counter in the executor.
+- [x] Make ESP a configurable bounded reveal: initial Closet range 75 studs, Blatant range 120; use periodic pulses with shorter Closet visibility (e.g. 0.75s each 3s) and stronger Blatant visibility (e.g. 1.5s each 3s). Use client-only Highlights for the buyer and no other-client cheat ownership.
+- [x] Retain Bhop movement advantages and existing Closet/Blatant magnitudes; ensure movement spread still applies and any short landing/boost cooldown is server-enforced and readable in movement evidence.
+- [x] Keep Silent Aim 8°/22° cone defaults and strict line-of-sight/range. Hitbox Expander must respect cover, range and obstructed geometry. Apply a single eligible hit resolution per shot so stacking assistance cannot multiply damage or bypass walls.
+- [x] Limit Spinbot/Fly with a server-validated activation (initial 1.2s hover, 8s cooldown), readable sound/motion, constrained air control and reduced precision while active. Purchases persist through respawns; charge/cooldown state does not reset to full on death. Cleanup restores movement and physics every phase.
+- [x] Add a concise counterplay tip to the executor and replay help, usable by legit players. Verify every script/intensity in combat and replay, two-slot limit, invalid combinations, no ownership leaks, respawn/cooldown lifecycle, wall and range constraints, and the ability to kill a scripted player with ordinary weapons. (Solo QA verified all five purchases, two-slot rejection, invalid intensity, Bhop changes and restoration, Spinbot timed activation/cooldown/force cleanup, UI purchase at default balance and clean script Output; live opponent visibility, respawn cooldown and PvP evidence checks remain unverified.)
 
 ## Milestone 19: Information and deception scripts
 

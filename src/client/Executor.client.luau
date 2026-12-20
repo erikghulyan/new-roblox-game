@@ -3,6 +3,7 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local AudioHelper = require(ReplicatedStorage.Shared.AudioHelper)
@@ -30,6 +31,8 @@ local roundState = ReplicatedStorage:WaitForChild("RoundState")
 local remotes = ReplicatedStorage:WaitForChild("CheatRemotes")
 local purchase = remotes:WaitForChild("PurchaseCheat") :: RemoteFunction
 local setIntensity = remotes:WaitForChild("SetCheatIntensity") :: RemoteFunction
+local activateScript = remotes:WaitForChild("ActivateScript") :: RemoteFunction
+local abilityCue = remotes:WaitForChild("AbilityCue") :: RemoteEvent
 local getActive = remotes:WaitForChild("GetActiveCheats") :: RemoteFunction
 local changed = remotes:WaitForChild("ActiveCheatsChanged") :: RemoteEvent
 local coins = player:WaitForChild("leaderstats"):WaitForChild("Coins") :: IntValue
@@ -57,13 +60,26 @@ local function formatCoins(amount: number): string
 	return string.reverse(reversed)
 end
 
+local function getFiniteNumber(value: unknown): number?
+	if typeof(value) == "number" and value == value and math.abs(value) < math.huge then
+		return value
+	end
+	return nil
+end
+
 local currentTheme: ExecutorTheme = CosmeticsConfig.ExecutorThemesById[CosmeticsConfig.DefaultIds.executorTheme]
 local active: { [string]: boolean } = {}
 local intensities: { [string]: CheatIntensity } = {}
+local cooldownEnds: { [string]: number } = {}
+local activeEnds: { [string]: number } = {}
+local maxSlots = CheatsConfig.MaxScriptsPerRound
+local activeCount = 0
 local undetectedStreak = 0
 local streakMultiplier = 1.0
 local revision = -1
 local busy = false
+local abilityBusy = false
+local espCycleTimer = 0
 local highlights: { [Player]: Highlight } = {}
 local connections: { [Player]: { RBXScriptConnection } } = {}
 
@@ -83,56 +99,114 @@ local function clearHighlight(target: Player)
 	end
 end
 
-local function refreshHighlight(target: Player)
-	clearHighlight(target)
-	local character = target.Character
-	if target ~= player and target.Parent == Players and character then
-		if active.esp and roundState:GetAttribute("Phase") == "Firefight" then
-			local mode = getIntensity("esp")
-			local spec = CheatsConfig.EspByIntensity[mode] or CheatsConfig.EspByIntensity.closet
-			local highlight = Instance.new("Highlight")
-			highlight.Name = "LocalESP"
-			highlight.Adornee = character
-			highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-			highlight.FillColor = Color3.fromRGB(255, 43, 66)
-			highlight.OutlineColor = Color3.fromRGB(255, 95, 95)
-			highlight.FillTransparency = spec.fillTransparency
-			highlight.OutlineTransparency = spec.outlineTransparency
-			highlight.Parent = character
-			highlights[target] = highlight
-		end
-	end
-end
-
-local function refreshESP()
+local function clearAllHighlights()
 	for target in highlights do
 		clearHighlight(target)
 	end
+end
+
+local function getLivingRoot(target: Player): BasePart?
+	local character = target.Character
+	if not character then
+		return nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function setHighlightForTarget(target: Player, spec: CheatsConfig.EspSpec)
+	local character = target.Character
+	if not character then
+		clearHighlight(target)
+		return
+	end
+	local existing = highlights[target]
+	if existing and existing.Parent == character and existing.Adornee == character then
+		existing.FillTransparency = spec.fillTransparency
+		existing.OutlineTransparency = spec.outlineTransparency
+		return
+	end
+	clearHighlight(target)
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "LocalESP"
+	highlight.Adornee = character
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.FillColor = Color3.fromRGB(255, 43, 66)
+	highlight.OutlineColor = Color3.fromRGB(255, 95, 95)
+	highlight.FillTransparency = spec.fillTransparency
+	highlight.OutlineTransparency = spec.outlineTransparency
+	highlight.Parent = character
+	highlights[target] = highlight
+end
+
+local function updateEspPulse(dt: number)
+	if
+		roundState:GetAttribute("Phase") ~= "Firefight"
+		or active.esp ~= true
+		or player:GetAttribute("KillcamActive") == true
+	then
+		if next(highlights) ~= nil then
+			clearAllHighlights()
+		end
+		espCycleTimer = 0
+		return
+	end
+
+	local interval = CheatsConfig.EspPulseInterval
+	if interval <= 0 then
+		clearAllHighlights()
+		return
+	end
+
+	local spec = CheatsConfig.EspByIntensity[getIntensity("esp")] or CheatsConfig.EspByIntensity.closet
+	local clampedDt = math.clamp(dt, 0, 0.5)
+	espCycleTimer = (espCycleTimer + clampedDt) % interval
+
+	if espCycleTimer >= spec.pulseDuration then
+		if next(highlights) ~= nil then
+			clearAllHighlights()
+		end
+		return
+	end
+
+	local localRoot = getLivingRoot(player)
+	if not localRoot then
+		if next(highlights) ~= nil then
+			clearAllHighlights()
+		end
+		return
+	end
+
+	local maxRange = spec.range
 	for _, target in Players:GetPlayers() do
-		refreshHighlight(target)
+		if target ~= player and target.Parent == Players then
+			local targetRoot = getLivingRoot(target)
+			if targetRoot and (targetRoot.Position - localRoot.Position).Magnitude <= maxRange then
+				setHighlightForTarget(target, spec)
+			else
+				clearHighlight(target)
+			end
+		end
 	end
 end
 
 local function watchPlayer(target: Player)
 	connections[target] = {
-		target.CharacterAdded:Connect(function()
-			if target == player then
-				refreshESP()
-			else
-				refreshHighlight(target)
-			end
-		end),
 		target.CharacterRemoving:Connect(function()
 			if target == player then
-				for other in highlights do
-					clearHighlight(other)
-				end
+				clearAllHighlights()
 			else
 				clearHighlight(target)
 			end
 		end),
 	}
-	refreshHighlight(target)
 end
 
 Players.PlayerAdded:Connect(watchPlayer)
@@ -200,11 +274,20 @@ local function updateToggleText()
 end
 updateToggleText()
 
+local activeAbilityHud, activeAbilityStroke = button(gui, "ActiveAbilityHUD", "")
+activeAbilityHud.AnchorPoint = Vector2.new(0, 1)
+activeAbilityHud.Position = UDim2.new(0, 18, 1, -118)
+activeAbilityHud.Size = UDim2.fromOffset(220, 34)
+activeAbilityHud.TextSize = 13
+activeAbilityHud.TextTruncate = Enum.TextTruncate.AtEnd
+activeAbilityHud.AutoButtonColor = false
+activeAbilityHud.Visible = false
+
 local panel = Instance.new("Frame")
 panel.Name = "ExecutorPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.55)
-panel.Size = UDim2.new(0.94, 0, 0, 420)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromScale(0.94, 0.94)
 panel.BackgroundColor3 = currentTheme.panelColor
 panel.BorderSizePixel = 0
 panel.Visible = false
@@ -232,7 +315,15 @@ balance.TextTruncate = Enum.TextTruncate.AtEnd
 
 local streakLabel = label(panel, "Streak", "STREAK: 0 ROUNDS (1.0x)", 13, currentTheme.mutedColor)
 streakLabel.Position = UDim2.fromOffset(14, 61)
-streakLabel.Size = UDim2.new(1, -28, 0, 20)
+streakLabel.Size = UDim2.new(0.64, -18, 0, 20)
+streakLabel.TextTruncate = Enum.TextTruncate.AtEnd
+
+local slotsLabel =
+	label(panel, "Slots", string.format("SLOTS: 0 / %d", CheatsConfig.MaxScriptsPerRound), 13, currentTheme.mutedColor)
+slotsLabel.Position = UDim2.new(0.64, 0, 0, 61)
+slotsLabel.Size = UDim2.new(0.36, -14, 0, 20)
+slotsLabel.TextXAlignment = Enum.TextXAlignment.Right
+slotsLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 local scriptList = Instance.new("ScrollingFrame")
 scriptList.Name = "ScriptList"
@@ -280,6 +371,8 @@ local function updateRows()
 		)
 		streakLabel.TextColor3 = currentTheme.accentColor
 	end
+	slotsLabel.Text = string.format("SLOTS: %d / %d", activeCount, maxSlots)
+	slotsLabel.TextColor3 = if activeCount >= maxSlots then currentTheme.accentColor else currentTheme.mutedColor
 
 	local phase = roundState:GetAttribute("Phase")
 	for _, cheat in CheatsConfig.Scripts do
@@ -288,25 +381,81 @@ local function updateRows()
 			local mode = getIntensity(cheat.id)
 			local isBlatant = mode == "blatant"
 			local owned = active[cheat.id] == true
+			local slotFull = not owned and activeCount >= maxSlots
 			local canToggle = phase == "Prep" or (phase == "Firefight" and owned)
 
-			rowRefs.description.Text = if isBlatant then cheat.blatantDescription else cheat.closetDescription
+			rowRefs.description.Text = string.format(
+				"%s\nTell: %s | Counter: %s",
+				if isBlatant then cheat.blatantDescription else cheat.closetDescription,
+				cheat.tell,
+				cheat.counter
+			)
 
 			local intensityBtn = rowRefs.intensityBtn
 			local intensityStroke = rowRefs.intensityStroke
 			intensityBtn.Text = if isBlatant then "BLATANT" else "CLOSET"
 			intensityBtn.TextColor3 = if isBlatant then currentTheme.accentColor else currentTheme.mutedColor
 			intensityBtn.AutoButtonColor = canToggle and not busy
+			intensityBtn.Active = canToggle and not busy
 			intensityStroke.Color = if isBlatant then currentTheme.accentColor else currentTheme.mutedColor
 			intensityStroke.Transparency = if isBlatant then 0 else 0.45
 
 			local inject = rowRefs.inject
-			inject.Text = if owned then "INJECTED" else "INJECT"
-			inject.TextColor3 = if owned or coins.Value >= cheat.cost
-				then currentTheme.accentColor
-				else currentTheme.mutedColor
-			inject.AutoButtonColor = not owned and not busy
+			if owned then
+				inject.Text = "INJECTED"
+				inject.TextColor3 = currentTheme.accentColor
+				inject.AutoButtonColor = false
+				inject.Active = false
+				rowRefs.injectStroke.Transparency = 0
+			elseif slotFull then
+				inject.Text = "FULL"
+				inject.TextColor3 = currentTheme.mutedColor
+				inject.AutoButtonColor = false
+				inject.Active = false
+				rowRefs.injectStroke.Transparency = 0.55
+			else
+				inject.Text = "INJECT"
+				inject.TextColor3 = if coins.Value >= cheat.cost
+					then currentTheme.accentColor
+					else currentTheme.mutedColor
+				inject.AutoButtonColor = not busy
+				inject.Active = not busy
+				rowRefs.injectStroke.Transparency = if coins.Value >= cheat.cost then 0 else 0.4
+			end
 		end
+	end
+end
+
+local function updateAbilityHud()
+	local phase = roundState:GetAttribute("Phase")
+	local shouldShow = phase == "Firefight" and active.spinbot == true
+	activeAbilityHud.Visible = shouldShow
+	if not shouldShow then
+		return
+	end
+
+	local now = os.clock()
+	local remActive = math.max(0, (activeEnds.spinbot or 0) - now)
+	local remCd = math.max(0, (cooldownEnds.spinbot or 0) - now)
+
+	if remActive > 0 then
+		activeAbilityHud.Text = string.format("SPINBOT ACTIVE  %.1fs", remActive)
+		activeAbilityHud.TextColor3 = currentTheme.accentColor
+		activeAbilityStroke.Color = currentTheme.accentColor
+		activeAbilityStroke.Transparency = 0
+		activeAbilityHud.AutoButtonColor = false
+	elseif remCd > 0 then
+		activeAbilityHud.Text = string.format("SPINBOT CD  %.1fs", remCd)
+		activeAbilityHud.TextColor3 = currentTheme.mutedColor
+		activeAbilityStroke.Color = currentTheme.borderColor
+		activeAbilityStroke.Transparency = 0.45
+		activeAbilityHud.AutoButtonColor = false
+	else
+		activeAbilityHud.Text = string.format("[%s] SPINBOT READY", InputDevice.GetPrompt("Ability1"))
+		activeAbilityHud.TextColor3 = currentTheme.accentColor
+		activeAbilityStroke.Color = currentTheme.accentColor
+		activeAbilityStroke.Transparency = 0.15
+		activeAbilityHud.AutoButtonColor = not abilityBusy
 	end
 end
 
@@ -322,12 +471,17 @@ local function applyTheme()
 	heading.TextColor3 = theme.accentColor
 	balance.TextColor3 = theme.accentColor
 	streakLabel.TextColor3 = if undetectedStreak <= 0 then theme.mutedColor else theme.accentColor
+	slotsLabel.TextColor3 = if activeCount >= maxSlots then theme.accentColor else theme.mutedColor
 	scriptList.ScrollBarImageColor3 = theme.accentColor
 	status.TextColor3 = theme.accentColor
 
 	toggle.BackgroundColor3 = theme.buttonColor
 	toggle.TextColor3 = theme.accentColor
 	toggleStroke.Color = theme.borderColor
+
+	activeAbilityHud.BackgroundColor3 = theme.buttonColor
+	activeAbilityHud.TextColor3 = theme.accentColor
+	activeAbilityStroke.Color = theme.borderColor
 
 	close.BackgroundColor3 = theme.buttonColor
 	close.TextColor3 = theme.accentColor
@@ -344,6 +498,7 @@ local function applyTheme()
 	end
 
 	updateRows()
+	updateAbilityHud()
 end
 
 local function applySnapshot(snapshot: Snapshot)
@@ -356,11 +511,30 @@ local function applySnapshot(snapshot: Snapshot)
 		end
 		revision = snapshot.revision
 	end
+	local wasEspActive = active.esp == true
 	if typeof(snapshot.active) == "table" then
 		active = snapshot.active
 	end
 	if typeof(snapshot.intensities) == "table" then
 		intensities = snapshot.intensities
+	end
+	local nextMaxSlots = getFiniteNumber(snapshot.maxSlots)
+	if nextMaxSlots and nextMaxSlots >= 1 then
+		maxSlots = math.floor(nextMaxSlots)
+	else
+		maxSlots = CheatsConfig.MaxScriptsPerRound
+	end
+	local nextActiveCount = getFiniteNumber(snapshot.activeCount)
+	if nextActiveCount and nextActiveCount >= 0 then
+		activeCount = math.floor(nextActiveCount)
+	else
+		local counted = 0
+		for _, isOwned in active do
+			if isOwned == true then
+				counted += 1
+			end
+		end
+		activeCount = counted
 	end
 	if typeof(snapshot.undetectedStreak) == "number" then
 		undetectedStreak = math.max(0, math.floor(snapshot.undetectedStreak))
@@ -372,38 +546,71 @@ local function applySnapshot(snapshot: Snapshot)
 	else
 		streakMultiplier = CheatsConfig.GetStreakMultiplier(undetectedStreak)
 	end
+	local now = os.clock()
+	if typeof(snapshot.cooldowns) == "table" then
+		table.clear(cooldownEnds)
+		for id, rawRem in snapshot.cooldowns do
+			local rem = getFiniteNumber(rawRem)
+			if typeof(id) == "string" and rem and rem > 0 then
+				cooldownEnds[id] = now + rem
+			end
+		end
+	end
+	if typeof(snapshot.activeDurations) == "table" then
+		table.clear(activeEnds)
+		for id, rawRem in snapshot.activeDurations do
+			local rem = getFiniteNumber(rawRem)
+			if typeof(id) == "string" and rem and rem > 0 then
+				activeEnds[id] = now + rem
+			end
+		end
+	end
+	if active.esp == true and not wasEspActive then
+		espCycleTimer = 0
+	elseif active.esp ~= true then
+		clearAllHighlights()
+	end
 	updateRows()
-	refreshESP()
+	updateAbilityHud()
 end
 
 for index, cheat in CheatsConfig.Scripts do
 	local rowFrame = Instance.new("Frame")
 	rowFrame.Name = cheat.id
 	rowFrame.LayoutOrder = index
-	rowFrame.Size = UDim2.new(1, -8, 0, 72)
+	rowFrame.Size = UDim2.new(1, -8, 0, 84)
 	rowFrame.BackgroundColor3 = currentTheme.rowColor
 	rowFrame.BorderSizePixel = 0
 	rowFrame.Parent = scriptList
 	local title = label(rowFrame, "ScriptName", cheat.displayName, 15, currentTheme.accentColor)
 	title.Position = UDim2.fromOffset(9, 4)
-	title.Size = UDim2.new(1, -196, 0, 20)
-	local price = label(rowFrame, "Cost", string.format("%d COINS", cheat.cost), 13, currentTheme.accentColor)
-	price.Position = UDim2.fromOffset(9, 24)
-	price.Size = UDim2.new(1, -196, 0, 16)
-	local description = label(rowFrame, "Description", cheat.closetDescription, 12, currentTheme.mutedColor)
+	title.Size = UDim2.new(1, -196, 0, 19)
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	local price = label(rowFrame, "Cost", string.format("%d COINS", cheat.cost), 12, currentTheme.accentColor)
+	price.Position = UDim2.fromOffset(9, 23)
+	price.Size = UDim2.new(1, -196, 0, 15)
+	local description = label(
+		rowFrame,
+		"Description",
+		string.format("%s\nTell: %s | Counter: %s", cheat.closetDescription, cheat.tell, cheat.counter),
+		11,
+		currentTheme.mutedColor
+	)
 	description.Position = UDim2.fromOffset(9, 41)
-	description.Size = UDim2.new(1, -196, 0, 27)
+	description.Size = UDim2.new(1, -18, 0, 39)
 	description.TextWrapped = true
+	description.TextYAlignment = Enum.TextYAlignment.Top
+	description.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local intensityBtn, intensityStroke = button(rowFrame, "IntensityToggle", "CLOSET")
 	intensityBtn.TextSize = 13
-	intensityBtn.Position = UDim2.new(1, -180, 0.5, -17)
-	intensityBtn.Size = UDim2.fromOffset(78, 34)
+	intensityBtn.Position = UDim2.new(1, -180, 0, 6)
+	intensityBtn.Size = UDim2.fromOffset(78, 32)
 
 	local inject, injectStroke = button(rowFrame, "Inject", "INJECT")
 	inject.TextSize = 14
-	inject.Position = UDim2.new(1, -96, 0.5, -17)
-	inject.Size = UDim2.fromOffset(88, 34)
+	inject.Position = UDim2.new(1, -96, 0, 6)
+	inject.Size = UDim2.fromOffset(88, 32)
 
 	rows[cheat.id] = {
 		rowFrame = rowFrame,
@@ -441,7 +648,7 @@ for index, cheat in CheatsConfig.Scripts do
 	end)
 
 	inject.Activated:Connect(function()
-		if busy or active[cheat.id] or roundState:GetAttribute("Phase") ~= "Prep" then
+		if busy or active[cheat.id] or activeCount >= maxSlots or roundState:GetAttribute("Phase") ~= "Prep" then
 			return
 		end
 		busy = true
@@ -511,8 +718,38 @@ panel:GetPropertyChangedSignal("Visible"):Connect(function()
 	syncAnyMenuOpen()
 end)
 
+local function tryActivateSpinbot()
+	if abilityBusy or player:GetAttribute("AnyMenuOpen") == true or player:GetAttribute("KillcamActive") == true then
+		return
+	end
+	if roundState:GetAttribute("Phase") ~= "Firefight" or active.spinbot ~= true then
+		return
+	end
+	local now = os.clock()
+	if (activeEnds.spinbot or 0) > now or (cooldownEnds.spinbot or 0) > now then
+		return
+	end
+	abilityBusy = true
+	updateAbilityHud()
+	local ok, _, _, result = pcall(function()
+		return activateScript:InvokeServer("spinbot")
+	end)
+	abilityBusy = false
+	if ok and typeof(result) == "table" then
+		applySnapshot(result)
+	end
+	updateAbilityHud()
+end
+
+abilityCue.OnClientEvent:Connect(function(cue: string)
+	if cue == "spinbot" then
+		AudioHelper.Play(cue)
+	end
+end)
+
 toggle.Activated:Connect(togglePanel)
 close.Activated:Connect(togglePanel)
+activeAbilityHud.Activated:Connect(tryActivateSpinbot)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if UserInputService:GetFocusedTextBox() ~= nil then
 		return
@@ -525,15 +762,27 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if not processed and (input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.ButtonL1) then
 		togglePanel()
+		return
+	end
+	if not processed and (input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonL2) then
+		tryActivateSpinbot()
 	end
 end)
 
 local disconnectDeviceChanged = InputDevice.OnDeviceChanged(function()
 	updateToggleText()
+	updateAbilityHud()
+end)
+
+local heartbeatConnection = RunService.Heartbeat:Connect(function(dt: number)
+	updateEspPulse(dt)
+	updateAbilityHud()
 end)
 
 gui.Destroying:Connect(function()
+	heartbeatConnection:Disconnect()
 	disconnectDeviceChanged()
+	clearAllHighlights()
 end)
 
 local function updatePhase()
@@ -544,9 +793,20 @@ local function updatePhase()
 	end
 	if phase == "Prep" then
 		status.Text = "> Awaiting injection..."
+		table.clear(cooldownEnds)
+		table.clear(activeEnds)
+	elseif phase == "Intermission" then
+		table.clear(cooldownEnds)
+		table.clear(activeEnds)
+	end
+	if phase == "Firefight" then
+		espCycleTimer = 0
+	else
+		clearAllHighlights()
+		espCycleTimer = 0
 	end
 	updateRows()
-	refreshESP()
+	updateAbilityHud()
 end
 
 changed.OnClientEvent:Connect(applySnapshot)

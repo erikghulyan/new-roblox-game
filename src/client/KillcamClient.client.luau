@@ -331,7 +331,7 @@ local telemetryStrip = Instance.new("Frame")
 telemetryStrip.Name = "TelemetryStrip"
 telemetryStrip.AnchorPoint = Vector2.new(0.5, 0)
 telemetryStrip.Position = UDim2.new(0.5, 0, 0, 196)
-telemetryStrip.Size = UDim2.fromOffset(552, 46)
+telemetryStrip.Size = UDim2.new(0.94, 0, 0, 64)
 telemetryStrip.BackgroundColor3 = UITheme.Colors.BgPrimary
 telemetryStrip.BackgroundTransparency = 0.08
 telemetryStrip.BorderSizePixel = 0
@@ -339,6 +339,9 @@ telemetryStrip.Visible = false
 telemetryStrip.Parent = gui
 makeCorner(telemetryStrip, UITheme.Radii.Md)
 makeStroke(telemetryStrip, UITheme.Colors.Border, 1.5, 0.25)
+local telemetryConstraint = Instance.new("UISizeConstraint")
+telemetryConstraint.MaxSize = Vector2.new(552, 64)
+telemetryConstraint.Parent = telemetryStrip
 
 local telemetryLabel = Instance.new("TextLabel")
 telemetryLabel.Name = "TelemetryLabel"
@@ -384,11 +387,23 @@ scrubTimeLabel.TextXAlignment = Enum.TextXAlignment.Right
 scrubTimeLabel.Text = "0.0s / 0.0s"
 scrubTimeLabel.Parent = telemetryStrip
 
+local counterplayTip = Instance.new("TextLabel")
+counterplayTip.Name = "CounterplayTip"
+counterplayTip.Position = UDim2.fromOffset(12, 44)
+counterplayTip.Size = UDim2.new(1, -24, 0, 16)
+counterplayTip.BackgroundTransparency = 1
+counterplayTip.Font = UITheme.Fonts.Mono
+counterplayTip.TextColor3 = UITheme.Colors.TextSecondary
+counterplayTip.TextSize = 11
+counterplayTip.TextTruncate = Enum.TextTruncate.AtEnd
+counterplayTip.Text = "Check pre-aim, speed and shot deviation. Use cover and vary routes."
+counterplayTip.Parent = telemetryStrip
+
 -- Replay Controls Bar (visible only during Tribunal stage == "Replay")
 local replayControls = Instance.new("Frame")
 replayControls.Name = "ReplayControls"
 replayControls.AnchorPoint = Vector2.new(0.5, 0)
-replayControls.Position = UDim2.new(0.5, 0, 0, 248)
+replayControls.Position = UDim2.new(0.5, 0, 0, 268)
 replayControls.Size = UDim2.fromOffset(552, 40)
 replayControls.BackgroundColor3 = UITheme.Colors.BgPrimary
 replayControls.BackgroundTransparency = 0.1

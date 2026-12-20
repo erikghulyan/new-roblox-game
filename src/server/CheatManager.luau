@@ -10,6 +10,7 @@ local ArenaManager = require(script.Parent.ArenaManager)
 local DataManager = require(script.Parent.DataManager)
 local MatchStats = require(script.Parent.MatchStats)
 local CoinsManager = require(script.Parent.CoinsManager)
+local PracticeManager = require(script.Parent.PracticeManager)
 
 type CheatIntensity = CheatsConfig.CheatIntensity
 type Snapshot = CheatsConfig.Snapshot
@@ -44,10 +45,16 @@ local states: { [Player]: PlayerState } = {}
 local purchaseLocks: { [Player]: boolean } = {}
 local cheatedThisRound: { [number]: boolean } = {}
 local undetectedStreaks: { [number]: number } = {}
+local spinbotActiveUntil: { [number]: number } = {}
+local cooldownUntilByUserId: { [number]: { [string]: number } } = {}
+local spinbotTokens: { [number]: number } = {}
 local movement: { [Humanoid]: MovementStats } = {}
+local lastBoostedJumpAt: { [Humanoid]: number } = {}
+local bhopCooldownTokens: { [Humanoid]: number } = {}
 local spinStates: { [Player]: SpinState } = {}
 local spinHeartbeatConnection: RBXScriptConnection? = nil
 local diedConnections: { [Humanoid]: RBXScriptConnection } = {}
+local stateChangedConnections: { [Humanoid]: RBXScriptConnection } = {}
 local characterConnections: { [Player]: RBXScriptConnection } = {}
 local changedRemote: RemoteEvent? = nil
 
@@ -68,6 +75,16 @@ local function cloneIntensities(source: { [string]: CheatIntensity }?): { [strin
 	return copy
 end
 
+local function countActive(active: { [string]: boolean }): number
+	local count = 0
+	for _, isActive in active do
+		if isActive then
+			count += 1
+		end
+	end
+	return count
+end
+
 local function emptySnapshot(): Snapshot
 	return {
 		revision = 0,
@@ -75,6 +92,10 @@ local function emptySnapshot(): Snapshot
 		intensities = createDefaultIntensities(),
 		undetectedStreak = 0,
 		streakMultiplier = CheatsConfig.GetStreakMultiplier(0),
+		maxSlots = CheatsConfig.MaxScriptsPerRound,
+		activeCount = 0,
+		cooldowns = {},
+		activeDurations = {},
 	}
 end
 
@@ -93,13 +114,40 @@ end
 
 local function snapshot(player: Player): Snapshot
 	local state = stateFor(player)
-	local streak = undetectedStreaks[player.UserId] or 0
+	local userId = player.UserId
+	local streak = undetectedStreaks[userId] or 0
+	local now = time()
+
+	local cooldowns: { [string]: number } = {}
+	local userCooldowns = cooldownUntilByUserId[userId]
+	if userCooldowns then
+		for cheatId, expiry in userCooldowns do
+			local remaining = expiry - now
+			if remaining > 0 then
+				cooldowns[cheatId] = remaining
+			end
+		end
+	end
+
+	local activeDurations: { [string]: number } = {}
+	local spinExpiry = spinbotActiveUntil[userId]
+	if spinExpiry then
+		local remaining = spinExpiry - now
+		if remaining > 0 then
+			activeDurations["spinbot"] = remaining
+		end
+	end
+
 	return {
 		revision = state.revision,
 		active = table.clone(state.active),
 		intensities = cloneIntensities(state.intensities),
 		undetectedStreak = streak,
 		streakMultiplier = CheatsConfig.GetStreakMultiplier(streak),
+		maxSlots = CheatsConfig.MaxScriptsPerRound,
+		activeCount = countActive(state.active),
+		cooldowns = cooldowns,
+		activeDurations = activeDurations,
 	}
 end
 
@@ -113,6 +161,14 @@ end
 function CheatManager.HasCheat(player: Player, id: string): boolean
 	local state = states[player]
 	return state ~= nil and state.active[id] == true
+end
+
+function CheatManager.IsSpinbotActive(player: Player): boolean
+	local activeUntil = spinbotActiveUntil[player.UserId]
+	if activeUntil == nil or time() >= activeUntil then
+		return false
+	end
+	return CheatManager.HasCheat(player, "spinbot")
 end
 
 function CheatManager.GetIntensity(player: Player, id: string): CheatIntensity
@@ -248,6 +304,13 @@ local function updateSpinHeartbeat()
 					spinState.vectorForce.Force =
 						Vector3.new(0, spinState.root.AssemblyMass * gravity * spinState.gravityLift, 0)
 				end
+				local velocity = spinState.root.AssemblyLinearVelocity
+				local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
+				if horizontal.Magnitude > CheatsConfig.SpinbotMaxHorizontalSpeed then
+					horizontal = horizontal.Unit * CheatsConfig.SpinbotMaxHorizontalSpeed
+				end
+				spinState.root.AssemblyLinearVelocity =
+					Vector3.new(horizontal.X, math.min(velocity.Y, CheatsConfig.SpinbotMaxUpwardSpeed), horizontal.Z)
 			end
 		end
 
@@ -341,14 +404,84 @@ local function findRootSpinTarget(character: Model, root: BasePart): (Motor6D?, 
 	return nil, nil, "Y"
 end
 
+local function clearBhopTracking(humanoid: Humanoid)
+	local stateChangedConnection = stateChangedConnections[humanoid]
+	if stateChangedConnection then
+		stateChangedConnection:Disconnect()
+		stateChangedConnections[humanoid] = nil
+	end
+	lastBoostedJumpAt[humanoid] = nil
+	bhopCooldownTokens[humanoid] = nil
+end
+
 local function clearMovementTracking(humanoid: Humanoid)
 	local diedConnection = diedConnections[humanoid]
 	if diedConnection then
 		diedConnection:Disconnect()
 		diedConnections[humanoid] = nil
 	end
+	clearBhopTracking(humanoid)
 	movement[humanoid] = nil
 	clearSpinForHumanoid(humanoid)
+end
+
+local function computeTargetMovement(
+	player: Player,
+	humanoid: Humanoid,
+	baseStats: MovementStats
+): (number, number, number)
+	local hasBhop = CheatManager.HasCheat(player, "bhop")
+	local isSpinbotActive = CheatManager.IsSpinbotActive(player)
+	local targetWalkSpeed = baseStats.walkSpeed
+	local targetJumpHeight = baseStats.jumpHeight
+	local targetJumpPower = baseStats.jumpPower
+
+	if hasBhop then
+		local bhopSpec = CheatsConfig.BhopByIntensity[CheatManager.GetIntensity(player, "bhop")]
+		targetWalkSpeed = math.max(targetWalkSpeed, bhopSpec.walkSpeed)
+		local lastJump = lastBoostedJumpAt[humanoid]
+		local bhopJumpReady = lastJump == nil or (time() - lastJump) >= CheatsConfig.BhopJumpCooldown
+		if bhopJumpReady then
+			targetJumpHeight = math.max(targetJumpHeight, bhopSpec.jumpHeight)
+			targetJumpPower = math.max(targetJumpPower, bhopSpec.jumpPower)
+		end
+	end
+
+	if isSpinbotActive then
+		local spinSpec = CheatsConfig.SpinbotByIntensity[CheatManager.GetIntensity(player, "spinbot")]
+		targetJumpHeight = math.max(targetJumpHeight, spinSpec.jumpHeight)
+		targetJumpPower = math.max(targetJumpPower, spinSpec.jumpPower)
+	end
+
+	return targetWalkSpeed, targetJumpHeight, targetJumpPower
+end
+
+local function scheduleBhopRestore(player: Player, humanoid: Humanoid, delaySec: number)
+	local token = (bhopCooldownTokens[humanoid] or 0) + 1
+	bhopCooldownTokens[humanoid] = token
+	task.delay(math.max(0, delaySec) + 0.01, function()
+		if bhopCooldownTokens[humanoid] ~= token then
+			return
+		end
+		if player.Parent ~= Players or humanoid.Parent == nil or humanoid.Health <= 0 then
+			return
+		end
+		local baseStats = movement[humanoid]
+		if not baseStats then
+			return
+		end
+		local lastJump = lastBoostedJumpAt[humanoid]
+		if lastJump ~= nil then
+			local remaining = CheatsConfig.BhopJumpCooldown - (time() - lastJump)
+			if remaining > 0 then
+				scheduleBhopRestore(player, humanoid, remaining)
+				return
+			end
+		end
+		local _, targetJumpHeight, targetJumpPower = computeTargetMovement(player, humanoid, baseStats)
+		humanoid.JumpHeight = targetJumpHeight
+		humanoid.JumpPower = targetJumpPower
+	end)
 end
 
 local function restoreMovement(humanoid: Humanoid)
@@ -391,8 +524,8 @@ local function applyMovementForPlayer(player: Player, character: Model)
 	end
 
 	local hasBhop = CheatManager.HasCheat(player, "bhop")
-	local hasSpinbot = CheatManager.HasCheat(player, "spinbot")
-	if not hasBhop and not hasSpinbot then
+	local isSpinbotActive = CheatManager.IsSpinbotActive(player)
+	if not hasBhop and not isSpinbotActive then
 		restoreMovement(humanoid)
 		clearSpinState(player)
 		return
@@ -413,21 +546,58 @@ local function applyMovementForPlayer(player: Player, character: Model)
 		end)
 	end
 
-	local targetWalkSpeed = baseStats.walkSpeed
-	local targetJumpHeight = baseStats.jumpHeight
-	local targetJumpPower = baseStats.jumpPower
-
 	if hasBhop then
-		local bhopSpec = CheatsConfig.BhopByIntensity[CheatManager.GetIntensity(player, "bhop")]
-		targetWalkSpeed = math.max(targetWalkSpeed, bhopSpec.walkSpeed)
-		targetJumpHeight = math.max(targetJumpHeight, bhopSpec.jumpHeight)
-		targetJumpPower = math.max(targetJumpPower, bhopSpec.jumpPower)
+		if not stateChangedConnections[humanoid] then
+			stateChangedConnections[humanoid] = humanoid.StateChanged:Connect(function(_, newState)
+				if newState ~= Enum.HumanoidStateType.Jumping then
+					return
+				end
+				if player.Parent ~= Players or humanoid.Parent == nil or humanoid.Health <= 0 then
+					return
+				end
+				if not CheatManager.HasCheat(player, "bhop") then
+					return
+				end
+				local currentBase = movement[humanoid]
+				if not currentBase then
+					return
+				end
+				local now = time()
+				local lastJump = lastBoostedJumpAt[humanoid]
+				if lastJump == nil or (now - lastJump) >= CheatsConfig.BhopJumpCooldown then
+					lastBoostedJumpAt[humanoid] = now
+					-- Drop jump boost after this frame's impulse so follow-up jumps obey the cooldown rhythm.
+					task.defer(function()
+						if player.Parent ~= Players or humanoid.Parent == nil or humanoid.Health <= 0 then
+							return
+						end
+						local deferredBase = movement[humanoid]
+						if not deferredBase then
+							return
+						end
+						local _, deferredJumpHeight, deferredJumpPower =
+							computeTargetMovement(player, humanoid, deferredBase)
+						humanoid.JumpHeight = deferredJumpHeight
+						humanoid.JumpPower = deferredJumpPower
+					end)
+					scheduleBhopRestore(player, humanoid, CheatsConfig.BhopJumpCooldown)
+				else
+					local remaining = CheatsConfig.BhopJumpCooldown - (now - lastJump)
+					local _, droppedJumpHeight, droppedJumpPower = computeTargetMovement(player, humanoid, currentBase)
+					humanoid.JumpHeight = droppedJumpHeight
+					humanoid.JumpPower = droppedJumpPower
+					scheduleBhopRestore(player, humanoid, remaining)
+				end
+			end)
+		end
+	else
+		clearBhopTracking(humanoid)
 	end
 
-	if hasSpinbot then
+	local targetWalkSpeed, targetJumpHeight, targetJumpPower = computeTargetMovement(player, humanoid, baseStats)
+
+	if isSpinbotActive then
 		local spinSpec = CheatsConfig.SpinbotByIntensity[CheatManager.GetIntensity(player, "spinbot")]
-		targetJumpHeight = math.max(targetJumpHeight, spinSpec.jumpHeight)
-		targetJumpPower = math.max(targetJumpPower, spinSpec.jumpPower)
 
 		local root = character:FindFirstChild("HumanoidRootPart")
 		if root and root:IsA("BasePart") then
@@ -510,6 +680,9 @@ function CheatManager.Start()
 	local setIntensity = Instance.new("RemoteFunction")
 	setIntensity.Name = "SetCheatIntensity"
 	setIntensity.Parent = remoteFolder
+	local activateScript = Instance.new("RemoteFunction")
+	activateScript.Name = "ActivateScript"
+	activateScript.Parent = remoteFolder
 	local getActive = Instance.new("RemoteFunction")
 	getActive.Name = "GetActiveCheats"
 	getActive.Parent = remoteFolder
@@ -517,6 +690,9 @@ function CheatManager.Start()
 	changed.Name = "ActiveCheatsChanged"
 	changed.Parent = remoteFolder
 	changedRemote = changed
+	local abilityCue = Instance.new("RemoteEvent")
+	abilityCue.Name = "AbilityCue"
+	abilityCue.Parent = remoteFolder
 
 	local function applyCharacter(player: Player, character: Model)
 		local humanoid = character:WaitForChild("Humanoid", 5)
@@ -532,7 +708,7 @@ function CheatManager.Start()
 		then
 			if
 				roundState:GetAttribute("Phase") == "Firefight"
-				and (CheatManager.HasCheat(player, "bhop") or CheatManager.HasCheat(player, "spinbot"))
+				and (CheatManager.HasCheat(player, "bhop") or CheatManager.IsSpinbotActive(player))
 			then
 				applyMovementForPlayer(player, character)
 			end
@@ -560,6 +736,9 @@ function CheatManager.Start()
 		states[player] = nil
 		purchaseLocks[player] = nil
 		undetectedStreaks[player.UserId] = nil
+		spinbotActiveUntil[player.UserId] = nil
+		cooldownUntilByUserId[player.UserId] = nil
+		spinbotTokens[player.UserId] = nil
 		local stale: { Humanoid } = {}
 		for humanoid in movement do
 			if humanoid.Parent == player.Character or humanoid.Parent == nil then
@@ -575,7 +754,7 @@ function CheatManager.Start()
 	end
 
 	local function handlePurchase(player: Player, id: unknown): (boolean, string, Snapshot)
-		if roundState:GetAttribute("Phase") ~= "Prep" then
+		if roundState:GetAttribute("Phase") ~= "Prep" or PracticeManager.IsInPractice(player) then
 			return false, "Injection window closed.", snapshot(player)
 		end
 		local cheat = if typeof(id) == "string" then CheatsConfig.ById[id] else nil
@@ -585,6 +764,12 @@ function CheatManager.Start()
 		local state = stateFor(player)
 		if state.active[cheat.id] then
 			return false, "Script already injected.", snapshot(player)
+		end
+		local activeCount = countActive(state.active)
+		if activeCount >= CheatsConfig.MaxScriptsPerRound then
+			return false,
+				string.format("Script limit reached (%d/%d slots).", activeCount, CheatsConfig.MaxScriptsPerRound),
+				snapshot(player)
 		end
 		if not CoinsManager.DeductMatchCoins(player, cheat.cost) then
 			return false, "Insufficient Coins.", snapshot(player)
@@ -626,7 +811,8 @@ function CheatManager.Start()
 		end
 		local state = stateFor(player)
 		local phase = roundState:GetAttribute("Phase")
-		local canChange = phase == "Prep" or (phase == "Firefight" and state.active[cheat.id] == true)
+		local canChange = not PracticeManager.IsInPractice(player)
+			and (phase == "Prep" or (phase == "Firefight" and state.active[cheat.id] == true))
 		if not canChange then
 			return false, "Intensity cannot be changed right now.", snapshot(player)
 		end
@@ -650,6 +836,106 @@ function CheatManager.Start()
 		return true, cheat.displayName .. " set to " .. string.upper(intensity) .. ".", snapshot(player)
 	end
 
+	activateScript.OnServerInvoke = function(player: Player, cheatId: unknown): (boolean, string, Snapshot)
+		if player.Parent ~= Players then
+			return false, "Player unavailable.", emptySnapshot()
+		end
+		if roundState:GetAttribute("Phase") ~= "Firefight" or PracticeManager.IsInPractice(player) then
+			return false, "Scripts can only be activated during Firefight.", snapshot(player)
+		end
+		if typeof(cheatId) ~= "string" then
+			return false, "Unknown script.", snapshot(player)
+		end
+		local cheat = CheatsConfig.ById[cheatId]
+		if not cheat then
+			return false, "Unknown script.", snapshot(player)
+		end
+		local state = stateFor(player)
+		if state.active[cheat.id] ~= true then
+			return false, "Script not injected.", snapshot(player)
+		end
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		if not character or character.Parent == nil or not humanoid or humanoid.Health <= 0 then
+			return false, "Must be alive to activate.", snapshot(player)
+		end
+
+		if cheat.id == "spinbot" then
+			local userId = player.UserId
+			local now = time()
+			local userCooldowns = cooldownUntilByUserId[userId]
+			if not userCooldowns then
+				userCooldowns = {}
+				cooldownUntilByUserId[userId] = userCooldowns
+			end
+			if now < (userCooldowns["spinbot"] or 0) then
+				return false, "Spinbot recharging.", snapshot(player)
+			end
+
+			spinbotActiveUntil[userId] = now + CheatsConfig.SpinbotActiveDuration
+			userCooldowns["spinbot"] = now + CheatsConfig.SpinbotCooldown
+			local token = (spinbotTokens[userId] or 0) + 1
+			spinbotTokens[userId] = token
+
+			ArenaManager.ClearSpawnProtection(player)
+			applyMovementForPlayer(player, character)
+			local root = character:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				local velocity = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity =
+					Vector3.new(velocity.X, math.max(velocity.Y, CheatsConfig.SpinbotActivationLift), velocity.Z)
+				for _, listener in Players:GetPlayers() do
+					local listenerCharacter = listener.Character
+					local listenerRoot = if listenerCharacter
+						then listenerCharacter:FindFirstChild("HumanoidRootPart")
+						else nil
+					if
+						listenerRoot
+						and listenerRoot:IsA("BasePart")
+						and (listenerRoot.Position - root.Position).Magnitude <= CheatsConfig.AbilityCueRange
+					then
+						abilityCue:FireClient(listener, "spinbot")
+					end
+				end
+			end
+			state.revision += 1
+			fireChanged(player)
+
+			task.delay(CheatsConfig.SpinbotActiveDuration, function()
+				if spinbotTokens[userId] ~= token then
+					return
+				end
+				spinbotActiveUntil[userId] = nil
+				if player.Parent ~= Players then
+					return
+				end
+				local currentCharacter = player.Character
+				local currentHumanoid = if currentCharacter
+					then currentCharacter:FindFirstChildOfClass("Humanoid")
+					else nil
+				if
+					currentCharacter
+					and currentHumanoid
+					and currentHumanoid.Health > 0
+					and roundState:GetAttribute("Phase") == "Firefight"
+				then
+					applyMovementForPlayer(player, currentCharacter)
+				else
+					clearSpinState(player)
+				end
+				local currentState = states[player]
+				if currentState then
+					currentState.revision += 1
+					fireChanged(player)
+				end
+			end)
+
+			return true, "Spinbot active!", snapshot(player)
+		end
+
+		return false, "Script is passive.", snapshot(player)
+	end
+
 	getActive.OnServerInvoke = function(player: Player): Snapshot
 		if player.Parent ~= Players then
 			return emptySnapshot()
@@ -662,9 +948,7 @@ function CheatManager.Start()
 		if phase == "Firefight" then
 			for _, player in Players:GetPlayers() do
 				local character = player.Character
-				if
-					character and (CheatManager.HasCheat(player, "bhop") or CheatManager.HasCheat(player, "spinbot"))
-				then
+				if character and (CheatManager.HasCheat(player, "bhop") or CheatManager.IsSpinbotActive(player)) then
 					task.spawn(applyCharacter, player, character)
 				end
 			end
@@ -673,6 +957,9 @@ function CheatManager.Start()
 		end
 		if phase == "Intermission" then
 			table.clear(cheatedThisRound)
+			table.clear(spinbotActiveUntil)
+			table.clear(cooldownUntilByUserId)
+			table.clear(spinbotTokens)
 			for player, state in states do
 				table.clear(state.active)
 				state.revision += 1

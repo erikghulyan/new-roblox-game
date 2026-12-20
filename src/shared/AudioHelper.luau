@@ -12,6 +12,7 @@ export type SoundPresetKey =
 	| "headshot"
 	| "buy"
 	| "inject"
+	| "spinbot"
 	| "ban_slam"
 
 type PresetSpec = {
@@ -31,6 +32,7 @@ local PRESETS: { [string]: PresetSpec } = table.freeze({
 	headshot = table.freeze({ playbackSpeed = 1.75, volume = 0.85 }),
 	buy = table.freeze({ playbackSpeed = 1.45, volume = 0.45 }),
 	inject = table.freeze({ playbackSpeed = 1.95, volume = 0.42 }),
+	spinbot = table.freeze({ playbackSpeed = 0.72, volume = 0.8 }),
 	ban_slam = table.freeze({ playbackSpeed = 0.36, volume = 0.95 }),
 })
 
