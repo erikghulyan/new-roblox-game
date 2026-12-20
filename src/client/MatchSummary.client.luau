@@ -61,9 +61,18 @@ panel.BackgroundTransparency = 0.04
 panel.BorderSizePixel = 0
 panel.Parent = gui
 
-local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MaxSize = Vector2.new(640, 440)
-sizeConstraint.Parent = panel
+local panelScale = Instance.new("UIScale")
+panelScale.Parent = panel
+
+local function resizePanel()
+	local viewport = gui.AbsoluteSize
+	if viewport.X <= 0 or viewport.Y <= 0 then
+		return
+	end
+	local scale = math.min(1, viewport.Y * 0.94 / 440)
+	panelScale.Scale = scale
+	panel.Size = UDim2.fromOffset(math.min(640, viewport.X * 0.92 / scale), 440)
+end
 
 UITheme.ApplyCorner(panel, Radii.Lg)
 UITheme.ApplyStroke(panel, Colors.Border, 1.5)
@@ -93,6 +102,11 @@ local titleLabel =
 	makeLabel(panel, "Title", "MATCH 1 COMPLETE", Fonts.Heading, 22, Colors.TextPrimary, Enum.TextXAlignment.Center)
 titleLabel.Position = UDim2.fromOffset(16, 14)
 titleLabel.Size = UDim2.new(1, -32, 0, 26)
+titleLabel.TextScaled = true
+local titleSize = Instance.new("UITextSizeConstraint")
+titleSize.MinTextSize = 12
+titleSize.MaxTextSize = 22
+titleSize.Parent = titleLabel
 
 local earningsLabel = makeLabel(
 	panel,
@@ -358,7 +372,10 @@ local function applyPayload(payload: unknown)
 		end
 	end
 
-	titleLabel.Text = string.format("MATCH %d COMPLETE", matchNumber)
+	local mapName = if typeof(raw.mapName) == "string" then raw.mapName else roundState:GetAttribute("MapName")
+	titleLabel.Text = if typeof(mapName) == "string"
+		then string.format("MATCH %d COMPLETE | %s", matchNumber, mapName)
+		else string.format("MATCH %d COMPLETE", matchNumber)
 	earningsLabel.Text = string.format("BANKED TO LOBBY: +%d LOBBY COINS", banked)
 
 	applyAwardCard(topFraggerCard, parseAward(raw.topFragger), "KILL", "KILLS")
@@ -380,3 +397,5 @@ end)
 roundState:GetAttributeChangedSignal("Phase"):Connect(updateVisibility)
 updateVisibility()
 gui.Parent = playerGui
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizePanel)
+resizePanel()

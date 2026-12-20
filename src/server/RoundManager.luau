@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local ArenaManager = require(script.Parent.ArenaManager)
 local CheatManager = require(script.Parent.CheatManager)
 local CoinsManager = require(script.Parent.CoinsManager)
 local DataManager = require(script.Parent.DataManager)
@@ -196,6 +197,9 @@ function RoundManager.Start()
 	state:SetAttribute("RoundNumber", 1)
 	state:SetAttribute("RoundsPerMatch", Config.RoundsPerMatch)
 	state:SetAttribute("MatchNumber", 1)
+	local initialMap = ArenaManager.SelectMap(1)
+	state:SetAttribute("MapId", initialMap.id)
+	state:SetAttribute("MapName", initialMap.displayName)
 	state.Parent = ReplicatedStorage
 
 	local matchRemotes = Instance.new("Folder")
@@ -210,6 +214,9 @@ function RoundManager.Start()
 	task.spawn(function()
 		local matchNumber = 1
 		while true do
+			local map = ArenaManager.SelectMap(matchNumber)
+			state:SetAttribute("MapId", map.id)
+			state:SetAttribute("MapName", map.displayName)
 			state:SetAttribute("MatchNumber", matchNumber)
 			for roundNumber = 1, Config.RoundsPerMatch do
 				state:SetAttribute("RoundNumber", roundNumber)
@@ -247,6 +254,7 @@ function RoundManager.Start()
 			local summary = MatchStats.ComputeMatchSummary(connectedPlayers)
 			local payload = {
 				matchNumber = matchNumber,
+				mapName = map.displayName,
 				duration = Config.PhaseDurations.MatchSummary,
 				topFragger = summary.topFragger,
 				masterGaslighter = summary.masterGaslighter,

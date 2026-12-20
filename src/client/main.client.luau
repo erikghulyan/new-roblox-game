@@ -82,6 +82,7 @@ roundLabel.BackgroundTransparency = 1
 roundLabel.Font = Fonts.Body
 roundLabel.TextColor3 = Colors.TextSecondary
 roundLabel.TextSize = 12
+roundLabel.TextTruncate = Enum.TextTruncate.AtEnd
 roundLabel.Parent = panel
 
 -- Wallet HUD pill right below RoundPanel
@@ -288,7 +289,12 @@ local function updateHud()
 		roundLabel.Text = "MATCH SUMMARY"
 	else
 		phaseLabel.Text = if typeof(phase) == "string" then phase else "Waiting"
-		roundLabel.Text = string.format("ROUND %d / %d", roundNum, roundsPerMatch)
+		local mapName = roundState:GetAttribute("MapName")
+		if phase == "Intermission" and typeof(mapName) == "string" then
+			roundLabel.Text = string.format("%s  |  R%d/%d", mapName, roundNum, roundsPerMatch)
+		else
+			roundLabel.Text = string.format("ROUND %d / %d", roundNum, roundsPerMatch)
+		end
 	end
 
 	if typeof(remaining) == "number" then
@@ -303,6 +309,7 @@ roundState:GetAttributeChangedSignal("Phase"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RemainingTime"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundNumber"):Connect(updateHud)
 roundState:GetAttributeChangedSignal("RoundsPerMatch"):Connect(updateHud)
+roundState:GetAttributeChangedSignal("MapName"):Connect(updateHud)
 player:GetAttributeChangedSignal("PendingCoins"):Connect(updateWallet)
 player:GetAttributeChangedSignal("StarterCredit"):Connect(updateWallet)
 

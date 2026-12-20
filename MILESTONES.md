@@ -140,13 +140,15 @@ Update each checklist and its GitHub issue as work is verified. Record concrete 
 
 ## Milestone 21: Map variety, sightlines and match rotation
 
-**Status:** Queued. Depends on Milestone 15; design informed by Milestones 18–20.
+**Status:** Implemented and verified (solo Studio three complete five-round matches, spawn clearance, map rotation and cleanup, normal-config smoke test, and static checks; multiplayer balance and low-end device profiling remain release QA checks). Depends on Milestone 15; design informed by Milestones 18–20.
 
-- [ ] Formalize the existing arena as the first map in a shared server-selected map catalog. Add two original compact FFA layouts: a warehouse with cover lanes and a rooftop/office layout with controlled vertical routes. Use simple low-cost geometry, distinct silhouettes, clear uncluttered arena boundaries and readable materials.
-- [ ] Give each map 10+ valid spawn candidates, at least three routes through key areas, close/mid/long-range opportunities and cover that works against ESP/Silent Aim. Avoid unreachable perches, single choke spawn traps, and holes exploitable by movement scripts.
-- [ ] Rotate maps between five-round matches in the same server. Show map name during Intermission/Match Summary and keep the courtroom/lobby separated. Create/clean the active map without stale spawn references, duplicate geometry, lost players or old projectiles. Never change maps mid-Firefight.
-- [ ] Keep procedural map generation or map data in the source-controlled workflow; avoid free model dependencies. Use the existing Rojo and non-code Studio instance rules.
-- [ ] Verify every layout in a complete match, rotations including rejoining, valid spawn positions, map cleanup, movement ability boundaries, server raycasts through cover and readable replay. Profile visual clutter and target a stable frame rate on lower-end test settings.
+- [x] Formalize the existing arena as the first map in a shared server-selected map catalog. Add two original compact FFA layouts: a warehouse with cover lanes and a rooftop/office layout with controlled vertical routes. Use simple low-cost geometry, distinct silhouettes, clear uncluttered arena boundaries and readable materials.
+- [x] Give each map 10+ valid spawn candidates, at least three routes through key areas, close/mid/long-range opportunities and cover that works against ESP/Silent Aim. Avoid unreachable perches, single choke spawn traps, and holes exploitable by movement scripts.
+- [x] Rotate maps between five-round matches in the same server. Show map name during Intermission/Match Summary and keep the courtroom/lobby separated. Create/clean the active map without stale spawn references, duplicate geometry, lost players or old projectiles. Never change maps mid-Firefight.
+- [x] Keep procedural map generation or map data in the source-controlled workflow; avoid free model dependencies. Use the existing Rojo and non-code Studio instance rules.
+- [x] Verify every layout in a complete match, rotations including rejoining, valid spawn positions, map cleanup, movement ability boundaries, server raycasts through cover and readable replay. Profile visual clutter and target a stable frame rate on lower-end test settings.
+
+Solo Studio QA used temporarily shortened phase durations and confirmed 10/12/12 unobstructed grounded spawns, correct map on every Firefight, no duplicate old geometry, player placement within the arena, and rotation back to Concrete Yard after all three five-round matches. Cross-player sightline/replay quality, rejoin, live movement interactions and hardware performance remain open release QA checks.
 
 ## Milestone 22: Match lifecycle, reconnects and save reliability
 

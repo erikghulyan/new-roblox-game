@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local MapConfig = require(ReplicatedStorage.Shared.MapConfig)
+local ArenaLayouts = require(script.Parent.ArenaLayouts)
 
 local ArenaManager = {}
 
@@ -15,8 +17,8 @@ local lastUsedAt: { [number]: number } = {}
 local protectedUntil: { [Player]: number } = {}
 local protectionTokens: { [Player]: number } = {}
 local protectionHighlights: { [Player]: Highlight } = {}
+local activeMap = MapConfig.Maps[1]
 
-local SPAWN_COUNT = 10
 local ARENA_CENTER_LOOK = Vector3.new(0, 3.5, 0)
 
 type SpawnSpec = {
@@ -343,7 +345,7 @@ local function createStructuralPart(parent: Instance, spec: PartSpec): Part
 end
 
 local function isValidArena(existing: Instance): boolean
-	if not existing:IsA("Model") then
+	if not existing:IsA("Model") or existing:GetAttribute("MapId") ~= activeMap.id then
 		return false
 	end
 
@@ -353,7 +355,9 @@ local function isValidArena(existing: Instance): boolean
 		return false
 	end
 
-	for index = 1, SPAWN_COUNT do
+	local layout = ArenaLayouts[activeMap.id]
+	local spawnSpecs = if layout then layout.spawns else SPAWN_SPECS
+	for index = 1, #spawnSpecs do
 		local marker = spawns:FindFirstChild("Spawn_" .. tostring(index))
 		if not marker or not marker:IsA("BasePart") then
 			return false
@@ -369,20 +373,27 @@ function ArenaManager.EnsureArena(): Model
 		if isValidArena(existing) then
 			return existing :: Model
 		end
-		existing:Destroy()
 	end
 
 	local arena = Instance.new("Model")
 	arena.Name = "FFAArena"
+	arena:SetAttribute("MapId", activeMap.id)
+	arena:SetAttribute("MapName", activeMap.displayName)
+	local layout = ArenaLayouts[activeMap.id]
+	local spawnSpecs = if layout then layout.spawns else SPAWN_SPECS
+	local coverSpecs = if layout then layout.parts else COVER_SPECS
 
 	local perimeter = Instance.new("Folder")
 	perimeter.Name = "Perimeter"
 	perimeter.Parent = arena
 	for _, spec in PERIMETER_SPECS do
-		createStructuralPart(perimeter, spec)
+		local part = createStructuralPart(perimeter, spec)
+		if layout then
+			part.Color = layout.perimeterColor
+		end
 	end
 
-	for _, spec in COVER_SPECS do
+	for _, spec in coverSpecs do
 		createStructuralPart(arena, spec)
 	end
 
@@ -390,7 +401,7 @@ function ArenaManager.EnsureArena(): Model
 	spawns.Name = "Spawns"
 	spawns.Parent = arena
 
-	for _, spawnSpec in SPAWN_SPECS do
+	for _, spawnSpec in spawnSpecs do
 		local marker = Instance.new("Part")
 		marker.Name = spawnSpec.name
 		marker.Size = Vector3.new(2, 0.2, 2)
@@ -405,8 +416,22 @@ function ArenaManager.EnsureArena(): Model
 		marker.Parent = spawns
 	end
 
+	if existing then
+		existing:Destroy()
+	end
 	arena.Parent = Workspace
 	return arena
+end
+
+function ArenaManager.SelectMap(matchNumber: number): MapConfig.MapInfo
+	local chosen = MapConfig.Maps[((math.max(1, math.floor(matchNumber)) - 1) % #MapConfig.Maps) + 1]
+	if chosen.id ~= activeMap.id then
+		activeMap = chosen
+		table.clear(lastUsedAt)
+		soloRotationIndex = 0
+	end
+	ArenaManager.EnsureArena()
+	return activeMap
 end
 
 function ArenaManager.GetSpawnCFrames(): { CFrame }
@@ -414,8 +439,10 @@ function ArenaManager.GetSpawnCFrames(): { CFrame }
 	local spawns = arena:FindFirstChild("Spawns")
 	assert(spawns and spawns:IsA("Folder"), "FFAArena.Spawns must be a Folder")
 
-	local result: { CFrame } = table.create(SPAWN_COUNT)
-	for index = 1, SPAWN_COUNT do
+	local layout = ArenaLayouts[activeMap.id]
+	local count = if layout then #layout.spawns else #SPAWN_SPECS
+	local result: { CFrame } = table.create(count)
+	for index = 1, count do
 		local marker = spawns:FindFirstChild("Spawn_" .. tostring(index))
 		assert(marker and marker:IsA("BasePart"), "Missing FFAArena spawn marker")
 		table.insert(result, marker.CFrame)
